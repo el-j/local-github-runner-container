@@ -76,6 +76,22 @@ long image/VM work happens afterwards, **visibly, in the dashboard**.
 - Wrap `orbctl create` in `BuildBaseImage` (`pkg/builder/rebuild.go`) in its own context timeout (proposal: 10 min, configurable via env). On timeout: delete the staging VM, emit `StatusFailed` with "orbctl create timed out (OrbStack image fetch stalled?)".
 - No overall timeout on provisioning (the amd64 toolchain under emulation is legitimately slow). Optionally fail when no log output has appeared for N minutes; the builder decides whether that's cheap with the current executor.
 
+### 5b. Hosts without OrbStack (Linux, macOS without OrbStack, Docker-only setups)
+
+Golden VMs are OrbStack-only, but run-zero must work fully without OrbStack.
+
+- Today, when neither the local `orbctl` nor the bridge can list VMs, the inspector reports
+  both VMs as `missing`, and the bridge on a host without OrbStack reports the same. A startup
+  reconcile would then try to build them, fail, and leave a permanent error banner.
+- New VM status **`unavailable`**: used when `orbctl` can't be run locally and the bridge
+  can't be reached or itself has no `orbctl`. The bridge's own inspector returns it as well.
+- `unavailable` images are never queued by the reconcile, don't count against `all_ready`, and
+  the modal/badge show them as "Not available — OrbStack not installed" (neutral, not an error).
+- Container images are unaffected: they only need Docker, so a Docker-only host gets the
+  full background build plus staleness behaviour.
+- `make start` keeps working without OrbStack: it never calls `build-vm-base` (the existing
+  `command -v orbctl` guard stays in `ensure-images`), and the bridge already falls back to `nohup` off macOS.
+
 ### 6. Dashboard
 
 - A **build banner** under the header, visible on every view while any build runs or the most recent startup reconcile failed:
