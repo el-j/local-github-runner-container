@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,11 @@ func TestNewPoller_DefaultInterval(t *testing.T) {
 }
 
 func TestPoller_PollOnceAndStart(t *testing.T) {
+	var runsPolls atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "good-repo/actions/runs") && !strings.Contains(r.URL.Path, "/jobs") {
+			runsPolls.Add(1)
+		}
 		w.Header().Set("X-RateLimit-Remaining", "4800")
 		w.Header().Set("X-RateLimit-Limit", "5000")
 		w.Header().Set("Content-Type", "application/json")
@@ -56,6 +61,7 @@ func TestPoller_PollOnceAndStart(t *testing.T) {
 	poller := NewPoller(client, rec, st, []string{"good-repo"}, 10*time.Millisecond)
 
 	err := poller.PollOnce(context.Background())
+	perPoll := runsPolls.Load() // runs-endpoint requests made by one poll
 	if err != nil {
 		t.Fatalf("unexpected poll error: %v", err)
 	}
@@ -83,7 +89,20 @@ func TestPoller_PollOnceAndStart(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(25 * time.Millisecond)
+	// Wait for at least one ticker-driven poll (beyond the immediate one) rather
+	// than sleeping: under -race and parallel packages a fixed sleep sometimes
+	// ended before the first tick, dropping Start below 100% coverage on CI.
+	// More requests than one poll makes means a second, ticker-driven poll ran
+	// (Start polls once immediately), whether or not that first poll had
+	// finished when `before` was read.
+	before := runsPolls.Load()
+	deadline := time.Now().Add(5 * time.Second)
+	for runsPolls.Load() < before+perPoll+1 {
+		if time.Now().After(deadline) {
+			t.Fatal("poller never polled on its ticker")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	cancel()
 	select {
 	case <-done:
