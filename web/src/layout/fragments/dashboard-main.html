@@ -24,6 +24,28 @@
           </div>
 
           <div class="panel-header-controls">
+            <!-- Run Grouping Mode Toggle (Runs vs Jobs) -->
+            <div id="grouping-mode-toggle" class="btn-group font-mono" style="display: inline-flex; gap: 2px;" title="Switch between Grouped Workflow Runs and Individual Flat Jobs">
+              <button
+                id="grouping-mode-jobs"
+                type="button"
+                class="btn-toggle active"
+                data-grouping="jobs"
+                title="Individual Jobs"
+              >
+                📄 Jobs
+              </button>
+              <button
+                id="grouping-mode-runs"
+                type="button"
+                class="btn-toggle"
+                data-grouping="runs"
+                title="Grouped by Workflow Run"
+              >
+                🗂️ Runs
+              </button>
+            </div>
+
             <!-- View Mode Toggle -->
             <div class="view-mode-toggle" title="Switch between Card Grid and Compact Styled Table">
               <button
@@ -76,6 +98,14 @@
               </button>
             </div>
             <div id="tab-actions-queue" class="tab-action-group hidden">
+              <button
+                id="btn-toggle-github-hosted"
+                type="button"
+                class="btn btn-xs btn-outline font-mono"
+                title="Toggle visibility of workflow runs executing on GitHub-hosted runners"
+              >
+                ☁️ GitHub-Hosted: Off
+              </button>
               <input
                 type="text"
                 id="queue-search-input"

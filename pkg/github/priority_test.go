@@ -98,3 +98,20 @@ func TestPriorityOrderingAmongPrioritizedRepositories(t *testing.T) {
 		t.Fatalf("expected case-insensitive pause detection")
 	}
 }
+
+func TestPriorityManager_Boost(t *testing.T) {
+	pm, _ := NewPriorityManager("", []string{"repo-a", "repo-b"}, []string{"repo-b"})
+	if err := pm.Boost(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := pm.Boost("repo-b"); err != nil {
+		t.Fatal(err)
+	}
+	prio, _ := pm.GetState()
+	if prio[0] != "repo-b" || prio[1] != "repo-a" {
+		t.Fatalf("unexpected order after boost: %v", prio)
+	}
+	if pm.IsPaused("repo-b") {
+		t.Fatalf("expected boosted repo to be unpaused")
+	}
+}

@@ -63,6 +63,37 @@ export function setViewMode(mode: "cards" | "table") {
 }
 
 /**
+ * Switches between Grouped Runs and Individual Flat Jobs display mode.
+ */
+export function setGroupingMode(mode: "runs" | "jobs") {
+  const { groupingModeRuns, groupingModeJobs } = dom;
+  state.currentGroupingMode = mode;
+  localStorage.setItem("runzero_grouping_mode", mode);
+
+  if (groupingModeRuns && groupingModeJobs) {
+    groupingModeRuns.classList.toggle("active", mode === "runs");
+    groupingModeJobs.classList.toggle("active", mode === "jobs");
+  }
+}
+
+/**
+ * Toggles the visibility of GitHub-hosted workflow runs.
+ */
+export function toggleGitHubHosted() {
+  const { btnToggleGithubHosted } = dom;
+  state.showGitHubHosted = !state.showGitHubHosted;
+  localStorage.setItem("runzero_show_github_hosted", String(state.showGitHubHosted));
+
+  if (btnToggleGithubHosted) {
+    btnToggleGithubHosted.textContent = state.showGitHubHosted
+      ? "☁️ GitHub-Hosted: On"
+      : "☁️ GitHub-Hosted: Off";
+    btnToggleGithubHosted.classList.toggle("btn-crimson", state.showGitHubHosted);
+    btnToggleGithubHosted.classList.toggle("btn-outline", !state.showGitHubHosted);
+  }
+}
+
+/**
  * Activates one of the fleet control tabs and hides the others.
  */
 export function setActiveTab(tab: "runners" | "queue" | "jobs" | "repos") {

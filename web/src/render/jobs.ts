@@ -2,6 +2,12 @@ import { type CompletedJob } from "../api/client";
 import { retryFailedJobs } from "../actions";
 import { dom } from "../dom";
 import { compareValues, escapeHtml, includesFilter, normalizeFilter } from "../format";
+import {
+  groupJobsByRun,
+  isGitHubHostedJob,
+  renderGroupedCompletedCards,
+  renderGroupedCompletedTable,
+} from "./runs";
 import { state } from "../state";
 
 /** What both the cards and the table show about a completed job. */
@@ -21,9 +27,15 @@ function describe(job: CompletedJob) {
  */
 export function renderCompletedJobs(jobs: CompletedJob[]) {
   const { tabJobsCount, jobsSearchInput, jobsList, jobsTableBody, jobsTableEmpty } = dom;
-  if (tabJobsCount) tabJobsCount.textContent = String(jobs.length);
+  const visibleJobs = jobs.filter((job) => {
+    if (!state.showGitHubHosted && isGitHubHostedJob(job)) {
+      return false;
+    }
+    return true;
+  });
+  if (tabJobsCount) tabJobsCount.textContent = String(visibleJobs.length);
   const jobsFilter = normalizeFilter(jobsSearchInput?.value || "");
-  const filteredJobs = jobs.filter((job) =>
+  const filteredJobs = visibleJobs.filter((job) =>
     includesFilter(
       [
         job.name,
@@ -42,7 +54,7 @@ export function renderCompletedJobs(jobs: CompletedJob[]) {
   if (!jobsList || !jobsTableBody || !jobsTableEmpty) return;
 
   if (filteredJobs.length === 0) {
-    const noHistory = jobs.length === 0;
+    const noHistory = visibleJobs.length === 0;
     const emptyHtml = `
       <div class="empty-substate empty-queue-clean">
         <div class="clean-check-icon">${noHistory ? "✓" : "⌕"}</div>
@@ -68,23 +80,27 @@ export function renderCompletedJobs(jobs: CompletedJob[]) {
   }
   jobsTableEmpty.classList.add("hidden");
 
-  const sorted = [...filteredJobs].sort(
-    (a, b) => describe(b).completedMs - describe(a).completedMs,
-  );
+  if (state.currentGroupingMode === "runs") {
+    const grouped = groupJobsByRun(filteredJobs);
+    jobsList.innerHTML = renderGroupedCompletedCards(grouped);
+  } else {
+    const sorted = [...filteredJobs].sort(
+      (a, b) => describe(b).completedMs - describe(a).completedMs,
+    );
 
-  jobsList.innerHTML = sorted
-    .map((job) => {
-      const { conclusion, isSuccess, reason, runUrl } = describe(job);
-      const headerKind = isSuccess ? "badge-live" : "badge-danger";
-      const statusText = isSuccess ? "SUCCESS" : conclusion.toUpperCase();
-      const messages = (job.messages || [])
-        .map((msg: string) => `<li>${escapeHtml(msg)}</li>`)
-        .join("");
-      const retryBtn = !isSuccess
-        ? `<button class="btn btn-xs btn-outline job-rerun-btn font-mono" data-repo="${escapeHtml(job.repo)}" data-run-id="${job.run_id}">↻ Retry failed jobs</button>`
-        : "";
+    jobsList.innerHTML = sorted
+      .map((job) => {
+        const { conclusion, isSuccess, reason, runUrl } = describe(job);
+        const headerKind = isSuccess ? "badge-live" : "badge-danger";
+        const statusText = isSuccess ? "SUCCESS" : conclusion.toUpperCase();
+        const messages = (job.messages || [])
+          .map((msg: string) => `<li>${escapeHtml(msg)}</li>`)
+          .join("");
+        const retryBtn = !isSuccess
+          ? `<button class="btn btn-xs btn-outline job-rerun-btn font-mono" data-repo="${escapeHtml(job.repo)}" data-run-id="${job.run_id}">↻ Retry failed jobs</button>`
+          : "";
 
-      return `
+        return `
         <article class="glass-panel" style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; border-left: 3px solid ${isSuccess ? "var(--emerald)" : "var(--crimson)"};">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
             <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
@@ -122,38 +138,43 @@ export function renderCompletedJobs(jobs: CompletedJob[]) {
           </div>
         </article>
       `;
-    })
-    .join("");
+      })
+      .join("");
+  }
 
-  const sortedJobsForTable = [...filteredJobs].sort((a, b) => {
-    const da = describe(a);
-    const db = describe(b);
-    const map: Record<typeof state.jobsSort.key, [string | number, string | number]> = {
-      result: [da.conclusion, db.conclusion],
-      name: [`${a.name} ${a.repo}`, `${b.name} ${b.repo}`],
-      analysis: [da.reason, db.reason],
-      duration: [a.duration_sec ?? 0, b.duration_sec ?? 0],
-      completed: [da.completedMs, db.completedMs],
-    };
-    const [av, bv] = map[state.jobsSort.key];
-    const diff = compareValues(av, bv);
-    return state.jobsSort.dir === "asc" ? diff : -diff;
-  });
+  if (state.currentGroupingMode === "runs") {
+    const grouped = groupJobsByRun(filteredJobs);
+    jobsTableBody.innerHTML = renderGroupedCompletedTable(grouped);
+  } else {
+    const sortedJobsForTable = [...filteredJobs].sort((a, b) => {
+      const da = describe(a);
+      const db = describe(b);
+      const map: Record<typeof state.jobsSort.key, [string | number, string | number]> = {
+        result: [da.conclusion, db.conclusion],
+        name: [`${a.name} ${a.repo}`, `${b.name} ${b.repo}`],
+        analysis: [da.reason, db.reason],
+        duration: [a.duration_sec ?? 0, b.duration_sec ?? 0],
+        completed: [da.completedMs, db.completedMs],
+      };
+      const [av, bv] = map[state.jobsSort.key];
+      const diff = compareValues(av, bv);
+      return state.jobsSort.dir === "asc" ? diff : -diff;
+    });
 
-  jobsTableBody.innerHTML = sortedJobsForTable
-    .map((job) => {
-      const { conclusion, isSuccess, reason, runUrl } = describe(job);
-      const statusClass = isSuccess ? "jobs-status-success" : "jobs-status-failed";
-      const statusText = isSuccess ? "SUCCESS" : conclusion.toUpperCase();
-      const details = [
-        job.workflow_name || "",
-        job.head_branch ? `branch: ${job.head_branch}` : "",
-        job.run_attempt && job.run_attempt > 1 ? `attempt ${job.run_attempt}` : "",
-      ]
-        .filter(Boolean)
-        .join(" • ");
+    jobsTableBody.innerHTML = sortedJobsForTable
+      .map((job) => {
+        const { conclusion, isSuccess, reason, runUrl } = describe(job);
+        const statusClass = isSuccess ? "jobs-status-success" : "jobs-status-failed";
+        const statusText = isSuccess ? "SUCCESS" : conclusion.toUpperCase();
+        const details = [
+          job.workflow_name || "",
+          job.head_branch ? `branch: ${job.head_branch}` : "",
+          job.run_attempt && job.run_attempt > 1 ? `attempt ${job.run_attempt}` : "",
+        ]
+          .filter(Boolean)
+          .join(" • ");
 
-      return `
+        return `
         <tr>
           <td><span class="jobs-status-pill ${statusClass} font-mono">${statusText}</span></td>
           <td>
@@ -185,8 +206,9 @@ export function renderCompletedJobs(jobs: CompletedJob[]) {
           </td>
         </tr>
       `;
-    })
-    .join("");
+      })
+      .join("");
+  }
 
   document.querySelectorAll<HTMLButtonElement>(".job-rerun-btn").forEach((btn) => {
     btn.onclick = () => retryFailedJobs(btn);

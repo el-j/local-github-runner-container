@@ -127,6 +127,9 @@ model RunnerControlAction {
   action: "start" | "stop" | "drain" | "pause" | "resume";
   repo?: string;
   arch?: string;
+  backend?: string;
+  cpus?: int32;
+  memory_mb?: int32;
 }
 
 /** Live runtime system configuration */

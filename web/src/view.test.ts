@@ -3,14 +3,8 @@ import { mountDashboard } from "../test/helpers";
 import { dom, initDom } from "./dom";
 import { toggleSort, updateSortHeaderIndicators } from "./sorting";
 import { filterStorageKeys, state } from "./state";
-import {
-  appendLog,
-  applyTerminalHeight,
-  clampTerminalHeight,
-  initTerminalSplitter,
-  toggleTerminal,
-} from "./terminal";
-import { restoreTabFilters, setActiveTab, setViewMode } from "./view";
+import { appendLog, applyTerminalHeight, clampTerminalHeight, initTerminalSplitter, toggleTerminal } from "./terminal";
+import { restoreTabFilters, setActiveTab, setGroupingMode, setViewMode, toggleGitHubHosted } from "./view";
 
 beforeEach(() => {
   mountDashboard();
@@ -170,6 +164,43 @@ describe("view", () => {
     document.body.appendChild(th);
     setViewMode("table");
     expect(th.classList.contains(`sort-${state.runnersSort.dir}`)).toBe(true);
+  });
+
+  it("setGroupingMode switches runs vs jobs and toggles active button", () => {
+    setGroupingMode("runs");
+    expect(state.currentGroupingMode).toBe("runs");
+    expect(dom.groupingModeRuns!.classList.contains("active")).toBe(true);
+    expect(dom.groupingModeJobs!.classList.contains("active")).toBe(false);
+    expect(localStorage.getItem("runzero_grouping_mode")).toBe("runs");
+
+    setGroupingMode("jobs");
+    expect(state.currentGroupingMode).toBe("jobs");
+    expect(dom.groupingModeRuns!.classList.contains("active")).toBe(false);
+    expect(dom.groupingModeJobs!.classList.contains("active")).toBe(true);
+    expect(localStorage.getItem("runzero_grouping_mode")).toBe("jobs");
+
+    removeIds("grouping-mode-runs");
+    setGroupingMode("runs");
+    expect(state.currentGroupingMode).toBe("runs");
+  });
+
+  it("toggleGitHubHosted toggles state and updates button", () => {
+    state.showGitHubHosted = false;
+    toggleGitHubHosted();
+    expect(state.showGitHubHosted).toBe(true);
+    expect(dom.btnToggleGithubHosted!.textContent).toContain("On");
+    expect(dom.btnToggleGithubHosted!.classList.contains("btn-crimson")).toBe(true);
+    expect(localStorage.getItem("runzero_show_github_hosted")).toBe("true");
+
+    toggleGitHubHosted();
+    expect(state.showGitHubHosted).toBe(false);
+    expect(dom.btnToggleGithubHosted!.textContent).toContain("Off");
+    expect(dom.btnToggleGithubHosted!.classList.contains("btn-outline")).toBe(true);
+    expect(localStorage.getItem("runzero_show_github_hosted")).toBe("false");
+
+    removeIds("btn-toggle-github-hosted");
+    toggleGitHubHosted();
+    expect(state.showGitHubHosted).toBe(true);
   });
 
   it.each(["runners", "queue", "jobs", "repos"] as const)(

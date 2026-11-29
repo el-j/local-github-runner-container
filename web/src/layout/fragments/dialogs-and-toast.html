@@ -25,6 +25,40 @@
           <option value="arm64">arm64 (Apple Silicon Native)</option>
         </select>
       </div>
+      <div class="form-group">
+        <label class="form-label font-mono">CPU POWER (CORES)</label>
+        <input
+          type="number"
+          id="manual-cpus-input"
+          class="form-input font-mono"
+          placeholder="3 (Default)"
+          min="1"
+          max="32"
+        />
+      </div>
+      <div class="form-group">
+        <label class="form-label font-mono">MEMORY (MB)</label>
+        <input
+          type="number"
+          id="manual-memory-input"
+          class="form-input font-mono"
+          placeholder="4096 (Default)"
+          min="512"
+          step="512"
+        />
+      </div>
+      <div class="form-group">
+        <label class="form-label font-mono">DRIVER BACKEND</label>
+        <select id="manual-backend-select" class="form-select font-mono">
+          <option value="auto">auto (Default driver)</option>
+          <option value="docker">docker (Container)</option>
+          <option value="orbstack">orbstack (macOS VM)</option>
+          <option value="tart">tart (macOS Tart VM)</option>
+          <option value="utm">utm (Windows 11 VM)</option>
+          <option value="parallels">parallels (VM)</option>
+          <option value="android">android (Android Emulator)</option>
+        </select>
+      </div>
     </div>
     <div class="modal-footer">
       <button id="spawn-modal-cancel" class="btn btn-secondary">Cancel</button>
@@ -100,6 +134,10 @@
             <option value="auto">auto (Hybrid Auto-Routing)</option>
             <option value="docker">docker (Lightweight Container)</option>
             <option value="orbstack">orbstack (macOS VM Hypervisor)</option>
+            <option value="tart">tart (macOS Tart VM)</option>
+            <option value="utm">utm (Windows 11 VM)</option>
+            <option value="parallels">parallels (VM Hypervisor)</option>
+            <option value="android">android (Android Emulator)</option>
           </select>
         </div>
         <div class="form-group">

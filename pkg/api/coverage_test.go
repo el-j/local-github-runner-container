@@ -244,7 +244,7 @@ func fakeGitHub(t *testing.T, status int, body string) *github.Client {
 
 func TestRunnerAction_Basics(t *testing.T) {
 	st := state.NewState(3, "t", nil)
-	h := handleRunnerActionWithDeps(st, nil, nil)
+	h := handleRunnerActionWithDeps(st, nil, nil, nil)
 	expectCode(t, do(h, http.MethodGet, "/", ""), http.StatusMethodNotAllowed)
 	expectCode(t, do(h, http.MethodPost, "/", "{bad"), http.StatusBadRequest)
 	expectCode(t, do(h, http.MethodPost, "/", `{"action":"nuke"}`), http.StatusBadRequest)
@@ -263,6 +263,9 @@ func TestRunnerAction_Basics(t *testing.T) {
 
 	var nilDriver driver.RunnerDriver
 	if firstDriver([]driver.RunnerDriver{nilDriver}) != nil {
+		t.Fatal("expected nil driver")
+	}
+	if firstDriver(nil) != nil {
 		t.Fatal("expected nil driver")
 	}
 }
@@ -299,20 +302,25 @@ func TestRunnerAction_Start(t *testing.T) {
 	gh := fakeGitHub(t, http.StatusOK, `{"token":"reg"}`)
 	cfg := &config.Config{RunnerBackend: "orbstack", RunnerCPUs: 5, HostCacheDir: "/cache"}
 
-	h := handleRunnerActionWithDeps(st, cfg, gh, d)
+	pm, _ := github.NewPriorityManager("", []string{"o/other", "o/r"}, nil)
+	h := handleRunnerActionWithDeps(st, cfg, gh, d, pm)
 	expectCode(t, do(h, http.MethodPost, "/", `{"action":"start"}`), http.StatusBadRequest)
 
 	st.SetRepoPriority([]string{"o/prio"}, nil)
 	expectCode(t, do(h, http.MethodPost, "/", `{"action":"start"}`), http.StatusOK)
-	expectCode(t, do(h, http.MethodPost, "/", `{"action":"start","repo":"o/r","arch":"arm64","backend":"docker"}`), http.StatusOK)
+	expectCode(t, do(h, http.MethodPost, "/", `{"action":"start","repo":"o/r","arch":"arm64","backend":"docker","cpus":8,"memory_mb":16384}`), http.StatusOK)
 	if len(d.spawned) != 2 {
 		t.Fatalf("spawned = %d", len(d.spawned))
 	}
 	if s := d.spawned[0]; s.Repo != "o/prio" || s.Arch != "amd64" || s.Backend != "orbstack" || s.CPUs != 5 || s.CacheDir != "/cache" {
 		t.Errorf("unexpected spec %+v", s)
 	}
-	if s := d.spawned[1]; s.Backend != "docker" || s.Arch != "arm64" {
+	if s := d.spawned[1]; s.Backend != "docker" || s.Arch != "arm64" || s.CPUs != 8 || s.MemoryMB != 16384 {
 		t.Errorf("unexpected spec %+v", s)
+	}
+	prio, _ := pm.GetState()
+	if len(prio) < 1 || prio[0] != "o/r" {
+		t.Errorf("expected o/r to be boosted to top, got %+v", prio)
 	}
 
 	// nil config and "auto" backend fall back to docker with default sizing.
@@ -340,7 +348,7 @@ func TestRunnerAction_OpenTerminal(t *testing.T) {
 		{ID: "id1", Name: "runzero-j1", Backend: "docker"},
 		{ID: "id2", Name: "other"},
 	}, nil)
-	h := handleRunnerActionWithDeps(st, nil, nil)
+	h := handleRunnerActionWithDeps(st, nil, nil, nil)
 
 	t.Setenv("HOST_VM_BRIDGE_URL", "")
 	rec := do(h, http.MethodPost, "/", `{"action":"open-terminal","runner_id":"id1"}`)
@@ -380,7 +388,7 @@ func TestLaunchBridgeTerminal(t *testing.T) {
 		t.Errorf("expected launch with bearer token, auth=%q", gotAuth)
 	}
 
-	h := handleRunnerActionWithDeps(state.NewState(1, "t", nil), nil, nil)
+	h := handleRunnerActionWithDeps(state.NewState(1, "t", nil), nil, nil, nil)
 	rec := do(h, http.MethodPost, "/", `{"action":"open-terminal","runner_id":"n"}`)
 	if !strings.Contains(rec.Body.String(), "Terminal opened for n") {
 		t.Errorf("unexpected body %s", rec.Body.String())

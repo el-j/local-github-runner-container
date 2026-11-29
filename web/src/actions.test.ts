@@ -183,6 +183,25 @@ describe("triggerQueueAction", () => {
     expect(toast()).toContain("Action failed: x");
     expect(toastIsError()).toBe(true);
   });
+
+  it("handles prioritize action when accepted, declined, or failing", async () => {
+    const prioBtn = button({ repo: "o/prio", runId: "12", action: "prioritize" });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const spy = vi.spyOn(client, "controlRunner");
+    await triggerQueueAction(prioBtn);
+    expect(confirmSpy).toHaveBeenCalledWith("Prioritize and spawn dedicated runner for run #12 on o/prio?");
+    expect(spy).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    spy.mockResolvedValue({} as never);
+    await triggerQueueAction(prioBtn);
+    expect(spy).toHaveBeenCalledWith("start", { repo: "o/prio" });
+    expect(toast()).toBe("Dedicated runner requested for o/prio");
+
+    spy.mockRejectedValue(new Error("ctl err"));
+    await triggerQueueAction(prioBtn);
+    expect(toast()).toContain("Prioritize failed: ctl err");
+  });
 });
 
 describe("pruneFleet", () => {
@@ -290,6 +309,35 @@ describe("launchRunner", () => {
     (dom as { manualArchSelect: unknown }).manualArchSelect = null;
     await launchRunner(modal());
     expect(alertSpy).toHaveBeenCalled();
+  });
+
+  it("launches with custom cpus, memory, and backend", async () => {
+    dom.manualRepoInput!.value = "o/custom";
+    dom.manualArchSelect!.value = "arm64";
+    dom.manualCpusInput!.value = "6";
+    dom.manualMemoryInput!.value = "8192";
+    dom.manualBackendSelect!.value = "tart";
+    const ctl = vi.spyOn(client, "controlRunner").mockResolvedValue({} as never);
+    await launchRunner(modal());
+    expect(ctl).toHaveBeenCalledWith("start", {
+      repo: "o/custom",
+      arch: "arm64",
+      cpus: 6,
+      memory_mb: 8192,
+      backend: "tart",
+    });
+
+    dom.manualBackendSelect!.value = "auto";
+    dom.manualCpusInput!.value = "";
+    dom.manualMemoryInput!.value = "";
+    await launchRunner(modal());
+    expect(ctl).toHaveBeenCalledWith("start", {
+      repo: "o/custom",
+      arch: "arm64",
+      cpus: undefined,
+      memory_mb: undefined,
+      backend: undefined,
+    });
   });
 
   it("defaults the arch when only the select is missing", async () => {
