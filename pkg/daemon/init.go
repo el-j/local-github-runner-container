@@ -37,11 +37,15 @@ func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State)
 	return github.NewPoller(ghClient, rec, st, splitList(cfg.ReposConfig), time.Duration(cfg.PollInterval)*time.Second)
 }
 
+// hostSupportsTart reports whether macOS VMs (Tart) can run here: Apple-silicon
+// Macs only. A var so tests cover both outcomes on any CI host.
+var hostSupportsTart = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
+
 func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	dockerDriver := driver.NewDockerDriver(nil, store, "", "")
 	vmDriver := initVMDriver(cfg, store)
 	var macDriver driver.RunnerDriver
-	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+	if hostSupportsTart() {
 		macDriver = driver.NewTartDriver(nil, store, "")
 	}
 	winDriver := initWindowsDriver(cfg, store)

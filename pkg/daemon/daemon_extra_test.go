@@ -189,3 +189,24 @@ func TestInitVMDriver_PicksEngineFromConfig(t *testing.T) {
 		t.Error("default state dir")
 	}
 }
+
+// The Tart (macOS) driver is wired only on Apple-silicon Macs; both outcomes
+// must be covered on every CI host, not just the one the tests run on.
+func TestInitDriver_TartOnlyOnAppleSilicon(t *testing.T) {
+	t.Setenv("HOST_VM_BRIDGE_URL", "")
+	old := hostSupportsTart
+	t.Cleanup(func() { hostSupportsTart = old })
+	cfg, _ := config.LoadConfig(config.MapEnv{})
+
+	for _, supported := range []bool{true, false} {
+		hostSupportsTart = func() bool { return supported }
+		drv := initDriver(cfg, driver.NewInstanceStore(filepath.Join(t.TempDir(), "i.json")))
+		router, ok := drv.(*driver.Router)
+		if !ok {
+			t.Fatalf("expected *driver.Router, got %T", drv)
+		}
+		if got := router.MacOSDriver() != nil; got != supported {
+			t.Errorf("supported=%v: macOS driver wired=%v", supported, got)
+		}
+	}
+}
