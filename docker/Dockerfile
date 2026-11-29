@@ -59,13 +59,26 @@ WORKDIR /home/runner
 # execution engines (Docker container vs. VM) can't drift apart on versions.
 COPY --chown=runner:runner provision-toolchain.sh /tmp/provision-toolchain.sh
 USER runner
-RUN chmod +x /tmp/provision-toolchain.sh && \
+# Re-check the apt proxy in the SAME layer that provisions: the proxy config written
+# above lives in a cached layer, so after `make stop` (apt-cacher-ng down) every apt call
+# would go to a dead proxy and silently fail, producing an image without git/libicu
+# (runner then dies with "Libicu's dependencies is missing").
+RUN if ! curl -fsS --connect-timeout 2 "http://host.orb.internal:49503/acng-report.html" >/dev/null 2>&1; then \
+      sudo rm -f /etc/apt/apt.conf.d/01runzero-proxy; \
+    fi && \
+    chmod +x /tmp/provision-toolchain.sh && \
     /tmp/provision-toolchain.sh "${TARGETARCH:-amd64}"
 USER root
 # Keep /var/lib/apt/lists (#70): without it, every job's `apt-get update` (e.g. from
 # `playwright install --with-deps`) re-downloads every index from scratch; with it, apt
 # only fetches what changed since the image was built. Costs ~100 MB of image size.
-RUN rm -f /tmp/provision-toolchain.sh
+# provision-toolchain.sh does not stop on apt failures, so fail the build here if the
+# base packages the runner itself needs are missing.
+RUN rm -f /tmp/provision-toolchain.sh && \
+    missing=""; for p in libicu-dev git jq python3 build-essential; do \
+      dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; \
+    done; \
+    if [ -n "$missing" ]; then echo "ERROR: base packages missing after provisioning:$missing" >&2; exit 1; fi
 
 # Ensure NVM is auto-loaded for all shells
 RUN echo 'export NVM_DIR="/home/runner/.nvm"' >> /etc/profile.d/nvm.sh && \
