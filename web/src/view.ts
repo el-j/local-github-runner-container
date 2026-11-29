@@ -77,6 +77,23 @@ export function setGroupingMode(mode: "runs" | "jobs") {
 }
 
 /**
+ * Turns project (repo) sections on or off; independent of the Jobs/Runs mode.
+ */
+export function toggleGroupByProject() {
+  state.groupByProject = !state.groupByProject;
+  localStorage.setItem("runzero_group_by_project", String(state.groupByProject));
+  syncGroupByProjectButton();
+}
+
+/** Shows the project-grouping state on its toggle button. */
+export function syncGroupByProjectButton() {
+  const { groupByProjectToggle } = dom;
+  if (!groupByProjectToggle) return;
+  groupByProjectToggle.classList.toggle("active", state.groupByProject);
+  groupByProjectToggle.setAttribute("aria-pressed", String(state.groupByProject));
+}
+
+/**
  * Toggles the visibility of GitHub-hosted workflow runs.
  */
 export function toggleGitHubHosted() {

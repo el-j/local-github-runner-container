@@ -131,6 +131,16 @@ describe("initViewControls", () => {
     dom.groupingModeJobs!.click();
     expect(state.currentGroupingMode).toBe("jobs");
 
+    rr.renderRunners.mockClear();
+    rr.renderQueue.mockClear();
+    rr.renderCompletedJobs.mockClear();
+    dom.groupByProjectToggle!.click();
+    expect(state.groupByProject).toBe(true);
+    expect(state.currentGroupingMode).toBe("jobs");
+    expect(rr.renderRunners).toHaveBeenCalledWith(state.currentRunners);
+    expect(rr.renderQueue).toHaveBeenCalled();
+    expect(rr.renderCompletedJobs).toHaveBeenCalled();
+
     dom.btnToggleGithubHosted!.click();
     expect(state.showGitHubHosted).toBe(true);
   });

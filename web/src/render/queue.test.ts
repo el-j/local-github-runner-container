@@ -364,3 +364,33 @@ describe("renderQueue output", () => {
     state.showGitHubHosted = false;
   });
 });
+
+describe("renderQueue by project", () => {
+  const conc = { active: 0, max: 3 };
+  const jobs = () => [
+    queued({ id: 1, run_id: 1, repo: "o/zeta", name: "z1" }),
+    queued({ id: 2, run_id: 2, repo: "o/alpha", name: "a1" }),
+    queued({ id: 3, run_id: 1, repo: "o/zeta", name: "z2" }),
+  ];
+
+  it("sections job cards and table rows by project in jobs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "jobs";
+    renderQueue(jobs(), conc);
+    const sections = [...dom.queueJobsView!.querySelectorAll<HTMLElement>(".project-group")];
+    expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta"]);
+    expect(sections[1].querySelectorAll(".job-queue-card")).toHaveLength(2);
+    const headers = dom.queueTableBody!.querySelectorAll(".project-group-row");
+    expect(headers).toHaveLength(2);
+    expect(headers[1].textContent).toContain("2 jobs");
+  });
+
+  it("keeps run groups inside each project in runs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "runs";
+    renderQueue(jobs(), conc);
+    const zeta = dom.queueJobsView!.querySelector('.project-group[data-repo="o/zeta"]')!;
+    expect(zeta.querySelectorAll(".run-group-card")).toHaveLength(1);
+    expect(dom.queueTableBody!.querySelectorAll(".project-group-row")).toHaveLength(2);
+  });
+});

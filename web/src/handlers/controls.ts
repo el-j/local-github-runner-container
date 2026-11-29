@@ -6,7 +6,13 @@ import { renderRunners } from "../render/runners";
 import { updateSortHeaderIndicators, toggleSort } from "../sorting";
 import { filterStorageKeys, state } from "../state";
 import { initTerminalSplitter, toggleTerminal } from "../terminal";
-import { setActiveTab, setGroupingMode, setViewMode, toggleGitHubHosted } from "../view";
+import {
+  setActiveTab,
+  setGroupingMode,
+  setViewMode,
+  toggleGitHubHosted,
+  toggleGroupByProject,
+} from "../view";
 
 /** Re-renders the repositories list with the current state. */
 function rerenderRepos(): void {
@@ -64,7 +70,7 @@ export function initViewControls(): void {
     };
   }
 
-  const { groupingModeRuns, groupingModeJobs, btnToggleGithubHosted } = dom;
+  const { groupingModeRuns, groupingModeJobs, groupByProjectToggle, btnToggleGithubHosted } = dom;
   if (groupingModeRuns) {
     groupingModeRuns.onclick = () => {
       setGroupingMode("runs");
@@ -76,6 +82,14 @@ export function initViewControls(): void {
   if (groupingModeJobs) {
     groupingModeJobs.onclick = () => {
       setGroupingMode("jobs");
+      renderQueue(state.currentQueuedJobs, state.currentConcurrency);
+      renderCompletedJobs(state.currentCompletedJobs);
+      renderRunners(state.currentRunners);
+    };
+  }
+  if (groupByProjectToggle) {
+    groupByProjectToggle.onclick = () => {
+      toggleGroupByProject();
       renderQueue(state.currentQueuedJobs, state.currentConcurrency);
       renderCompletedJobs(state.currentCompletedJobs);
       renderRunners(state.currentRunners);

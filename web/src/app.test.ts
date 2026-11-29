@@ -11,6 +11,8 @@ vi.mock("./dom", () => ({ initDom: track("dom"), dom: {} }));
 vi.mock("./view", () => ({
   restoreTabFilters: track("filters"),
   setViewMode: track("viewMode"),
+  setGroupingMode: track("groupingMode"),
+  syncGroupByProjectButton: track("projectButton"),
   setActiveTab: track("tab"),
 }));
 vi.mock("./handlers", () => ({ initHandlers: track("handlers") }));
@@ -56,6 +58,8 @@ describe("startApp", () => {
       "filters",
       "handlers",
       "viewMode",
+      "groupingMode",
+      "projectButton",
       "tab",
       "status",
       "refresh",
@@ -69,10 +73,11 @@ describe("startApp", () => {
     m.onDetails();
     expect(m.order.at(-1)).toBe("modal-open");
     const { setConnectionStatus } = await import("./ui");
-    const { setViewMode, setActiveTab } = await import("./view");
+    const { setViewMode, setGroupingMode, setActiveTab } = await import("./view");
     const { state } = await import("./state");
     expect(setConnectionStatus).toHaveBeenCalledWith("connecting", "CONNECTING...");
     expect(setViewMode).toHaveBeenCalledWith(state.currentViewMode);
+    expect(setGroupingMode).toHaveBeenCalledWith(state.currentGroupingMode);
     expect(setActiveTab).toHaveBeenCalledWith(state.currentTab);
     hooks.refreshState();
     hooks.loadCacheStats();

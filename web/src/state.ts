@@ -34,6 +34,8 @@ export interface DashboardState {
   lastUptimeSeconds: number;
   currentViewMode: ViewMode;
   currentGroupingMode: GroupingMode;
+  /** Sections the runner, queue and history views by project (repo), on top of the Jobs/Runs mode. */
+  groupByProject: boolean;
   showGitHubHosted: boolean;
   expandedRunIds: Set<number>;
   currentTab: TabName;
@@ -74,6 +76,7 @@ export function createState(): DashboardState {
     lastUptimeSeconds: 0,
     currentViewMode: (localStorage.getItem("runzero_display_mode") as ViewMode) || "cards",
     currentGroupingMode: (localStorage.getItem("runzero_grouping_mode") as GroupingMode) || "jobs",
+    groupByProject: localStorage.getItem("runzero_group_by_project") === "true",
     showGitHubHosted: localStorage.getItem("runzero_show_github_hosted") === "true",
     expandedRunIds: new Set<number>(),
     currentTab: "runners",
