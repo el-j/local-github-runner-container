@@ -26,9 +26,30 @@ func splitList(s string) []string {
 	return items
 }
 
+// priorityFile is the repo priority store, kept in the state dir: in the
+// container the working dir is thrown away on every `make restart`, the state
+// dir is a named volume.
+const priorityFile = "repo_priority.json"
+
 func initPriorityManager(cfg *config.Config) *github.PriorityManager {
-	pm, _ := github.NewPriorityManager("repo_priority.json", splitList(cfg.RepoPriority), nil)
+	path := filepath.Join(stateDir(), priorityFile)
+	migrateLegacyPriority(path)
+	pm, _ := github.NewPriorityManager(path, splitList(cfg.RepoPriority), nil)
 	return pm
+}
+
+// migrateLegacyPriority copies a repo_priority.json saved in the working dir
+// (where older versions kept it) into the state dir, once.
+func migrateLegacyPriority(path string) {
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	data, err := os.ReadFile(priorityFile)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, data, 0o644)
 }
 
 func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State) *github.Poller {

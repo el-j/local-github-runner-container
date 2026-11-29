@@ -70,6 +70,7 @@ export function initViewControls(): void {
       setGroupingMode("runs");
       renderQueue(state.currentQueuedJobs, state.currentConcurrency);
       renderCompletedJobs(state.currentCompletedJobs);
+      renderRunners(state.currentRunners);
     };
   }
   if (groupingModeJobs) {
@@ -77,6 +78,7 @@ export function initViewControls(): void {
       setGroupingMode("jobs");
       renderQueue(state.currentQueuedJobs, state.currentConcurrency);
       renderCompletedJobs(state.currentCompletedJobs);
+      renderRunners(state.currentRunners);
     };
   }
   if (btnToggleGithubHosted) {

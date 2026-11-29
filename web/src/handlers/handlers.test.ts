@@ -123,8 +123,11 @@ describe("initViewControls", () => {
     dom.selectViewModeSetting!.dispatchEvent(new Event("change"));
     expect(state.currentViewMode).toBe("table");
 
+    rr.renderRunners.mockClear();
     dom.groupingModeRuns!.click();
     expect(state.currentGroupingMode).toBe("runs");
+    // #138: the Runners view regroups too.
+    expect(rr.renderRunners).toHaveBeenCalledWith(state.currentRunners);
     dom.groupingModeJobs!.click();
     expect(state.currentGroupingMode).toBe("jobs");
 
