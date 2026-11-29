@@ -666,3 +666,40 @@ func TestRepoPriority_SaveFailureIsReported(t *testing.T) {
 		t.Errorf("error should say the priority could not be saved: %s", rec.Body.String())
 	}
 }
+
+// #140: dashboard settings must survive a restart: they go to the persistent
+// state dir, not to a .env in the (throw-away) working dir.
+func TestSettingsHandler_PersistsToStateDir(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("RUNZERO_STATE_DIR", stateDir)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	h := handleSettings(&config.Config{MaxRunners: 4}, state.NewState(4, "t", nil))
+
+	expectCode(t, do(h, http.MethodPost, "/", `{"max_runners":3}`), http.StatusOK)
+
+	data, err := os.ReadFile(filepath.Join(stateDir, "settings-overrides.env"))
+	if err != nil || !strings.Contains(string(data), "MAX_RUNNERS=3") {
+		t.Fatalf("override not saved in the state dir: %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, ".env")); err == nil {
+		t.Error("settings must no longer be written to ./.env")
+	}
+}
+
+func TestSettingsHandler_SaveFailureIsReported(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUNZERO_STATE_DIR", blocker)
+	st := state.NewState(4, "t", nil)
+	rec := do(handleSettings(&config.Config{MaxRunners: 4}, st), http.MethodPost, "/", `{"max_runners":3}`)
+	expectCode(t, rec, http.StatusInternalServerError)
+	if !strings.Contains(rec.Body.String(), "not be saved") {
+		t.Errorf("unexpected body %s", rec.Body.String())
+	}
+	if st.GetSnapshot().MaxRunners != 3 {
+		t.Error("the change still applies at runtime")
+	}
+}

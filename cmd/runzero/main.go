@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strings"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/daemon"
@@ -45,15 +47,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	dotEnv, err := config.LoadDotEnvFile(*envFile)
+	env, applied, err := loadEnv(*envFile)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "[Error] Failed reading %s: %v\n", *envFile, err)
+		_, _ = fmt.Fprintf(stderr, "[Error] %v\n", err)
 		return 1
 	}
-
-	env := config.CompositeEnv{
-		Primary:   config.OSEnv{},
-		Secondary: dotEnv,
+	if len(applied) > 0 {
+		_, _ = fmt.Fprintf(stdout, "[Config] Dashboard settings from %s override the environment: %s\n",
+			config.SettingsOverridesPath(), strings.Join(applied, ", "))
 	}
 
 	cfg, err := config.LoadConfig(env)
@@ -79,4 +80,27 @@ var exit = os.Exit
 
 func main() {
 	exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// loadEnv layers the configuration sources, first match wins: settings saved
+// from the dashboard (state dir), then the process environment, then envFile.
+// It also returns the keys the dashboard overrides, sorted.
+func loadEnv(envFile string) (config.EnvLookup, []string, error) {
+	dotEnv, err := config.LoadDotEnvFile(envFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed reading %s: %w", envFile, err)
+	}
+	overrides, err := config.LoadDotEnvFile(config.SettingsOverridesPath())
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed reading %s: %w", config.SettingsOverridesPath(), err)
+	}
+	applied := make([]string, 0, len(overrides))
+	for k := range overrides {
+		applied = append(applied, k)
+	}
+	sort.Strings(applied)
+	return config.CompositeEnv{
+		Primary:   overrides,
+		Secondary: config.CompositeEnv{Primary: config.OSEnv{}, Secondary: dotEnv},
+	}, applied, nil
 }

@@ -56,7 +56,8 @@ func UpdateDotEnv(filePath string, keyValues map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(tmpFile, []byte(outContent), 0644); err != nil {
+	// 0600: the file may hold the GitHub token.
+	if err := os.WriteFile(tmpFile, []byte(outContent), 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmpFile, filePath)

@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -131,12 +130,7 @@ const (
 )
 
 // stateDir is where the daemon keeps runner metadata (RUNZERO_STATE_DIR).
-func stateDir() string {
-	if dir := os.Getenv("RUNZERO_STATE_DIR"); dir != "" {
-		return dir
-	}
-	return ".runzero-state"
-}
+func stateDir() string { return config.StateDir() }
 
 // Config returns the active daemon configuration.
 func (d *Daemon) Config() *config.Config { return d.cfg }
