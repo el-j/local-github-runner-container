@@ -23,6 +23,9 @@ const (
 	StatusStale ImageStatus = "stale"
 	// StatusFailed means the last build failed.
 	StatusFailed ImageStatus = "failed"
+	// StatusUnavailable means the image kind cannot exist on this host (e.g. golden
+	// VMs without OrbStack). It never triggers a build and never blocks readiness.
+	StatusUnavailable ImageStatus = "unavailable"
 )
 
 // ImageEvent records image lifecycle progress for operator dashboards.
@@ -55,7 +58,7 @@ type InfrastructureImageStatus struct {
 	SizeBytes int64  `json:"size_bytes,omitempty"`
 	SizeHuman string `json:"size_human,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
-	Status    string `json:"status"` // "ready" | "missing" | "stale" | "building" | "failed"
+	Status    string `json:"status"` // "ready" | "missing" | "stale" | "building" | "failed" | "unavailable"
 }
 
 // ImageBuildProgress records active asynchronous build status.

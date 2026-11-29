@@ -423,7 +423,8 @@ export interface components {
             size_bytes?: number;
             size_human?: string;
             created_at?: string;
-            status: ("ready" | "missing" | "stale" | "building" | "failed") | string;
+            /** @description "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
+            status: ("ready" | "missing" | "stale" | "building" | "failed" | "unavailable") | string;
         };
         /** @description Log line entry */
         LogEntry: {

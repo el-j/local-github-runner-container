@@ -51,7 +51,7 @@ func NewImageInspector(gb *GoldenBuilder, exec driver.CmdExecutor) *ImageInspect
 func allImagesReady(groups ...[]InfrastructureImageStatus) bool {
 	for _, group := range groups {
 		for _, img := range group {
-			if img.Status != string(StatusReady) {
+			if img.Status != string(StatusReady) && img.Status != string(StatusUnavailable) {
 				return false
 			}
 		}
@@ -61,33 +61,38 @@ func allImagesReady(groups ...[]InfrastructureImageStatus) bool {
 
 // Inspect collects readiness information for both VM bases and Docker runner containers.
 func (ins *ImageInspector) Inspect(ctx context.Context) ImagesStatusResponse {
-	vmImages := ins.inspectVMs(ctx)
-	containerImages := ins.inspectContainers(ctx)
+	resp, _ := ins.InspectWithVMKnown(ctx)
+	return resp
+}
 
-	allReady := allImagesReady(vmImages, containerImages)
+// InspectWithVMKnown is Inspect plus whether the VM status came from a real
+// source (local orbctl or the host bridge). When it is false the VMs are
+// reported as unavailable: OrbStack is absent or the bridge is unreachable.
+func (ins *ImageInspector) InspectWithVMKnown(ctx context.Context) (ImagesStatusResponse, bool) {
+	vmImages, known := ins.inspectVMs(ctx)
+	containerImages := ins.inspectContainers(ctx)
 
 	return ImagesStatusResponse{
 		VMImages:        vmImages,
 		ContainerImages: containerImages,
-		AllReady:        allReady,
-	}
+		AllReady:        allImagesReady(vmImages, containerImages),
+	}, known
 }
 
-func (ins *ImageInspector) inspectVMs(ctx context.Context) []InfrastructureImageStatus {
+func (ins *ImageInspector) inspectVMs(ctx context.Context) ([]InfrastructureImageStatus, bool) {
 	arches := []string{"arm64", "amd64"}
 	vms, err := ins.gb.ListVMs(ctx)
 	if err != nil {
 		if bridgeURL := os.Getenv("HOST_VM_BRIDGE_URL"); bridgeURL != "" && bridgeURL != "none" {
 			if bridgeVMs := ins.fetchVMsFromBridge(ctx, bridgeURL); len(bridgeVMs) > 0 {
-				return bridgeVMs
+				return bridgeVMs, !allUnavailable(bridgeVMs)
 			}
 		}
+		return unavailableVMs(ins.gb, arches), false
 	}
 	vmSet := make(map[string]bool)
-	if err == nil {
-		for _, v := range vms {
-			vmSet[v] = true
-		}
+	for _, v := range vms {
+		vmSet[v] = true
 	}
 
 	results := make([]InfrastructureImageStatus, 0, len(arches))
@@ -121,7 +126,34 @@ func (ins *ImageInspector) inspectVMs(ctx context.Context) []InfrastructureImage
 			Status:  status,
 		})
 	}
+	return results, true
+}
+
+// unavailableVMs reports every golden VM as unavailable on this host.
+func unavailableVMs(gb *GoldenBuilder, arches []string) []InfrastructureImageStatus {
+	results := make([]InfrastructureImageStatus, 0, len(arches))
+	for _, arch := range arches {
+		name := gb.BaseImageName(arch)
+		results = append(results, InfrastructureImageStatus{
+			ID:     name,
+			Name:   name,
+			Kind:   "orbstack-vm",
+			Arch:   arch,
+			Status: string(StatusUnavailable),
+		})
+	}
 	return results
+}
+
+// allUnavailable reports whether every image is unavailable (a bridge on a host
+// without OrbStack).
+func allUnavailable(imgs []InfrastructureImageStatus) bool {
+	for _, img := range imgs {
+		if img.Status != string(StatusUnavailable) {
+			return false
+		}
+	}
+	return true
 }
 
 func (ins *ImageInspector) inspectContainers(ctx context.Context) []InfrastructureImageStatus {

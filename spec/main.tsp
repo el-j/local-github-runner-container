@@ -240,7 +240,8 @@ model InfrastructureImageStatus {
   size_bytes?: int64;
   size_human?: string;
   created_at?: string;
-  status: "ready" | "missing" | "stale" | "building" | "failed" | string;
+  /** "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
+  status: "ready" | "missing" | "stale" | "building" | "failed" | "unavailable" | string;
 }
 
 /** Real-time progress of an in-flight image build */
