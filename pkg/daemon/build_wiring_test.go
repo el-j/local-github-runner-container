@@ -73,7 +73,9 @@ func TestDaemonRun_TriggersStartupReconcile(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Errorf("Run: %v", err)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
