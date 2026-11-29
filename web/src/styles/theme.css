@@ -1417,12 +1417,12 @@ body {
   box-shadow: 0 0 10px var(--crimson-dim);
 }
 
+/* No max-height/overflow: the list scrolls with the panel like the table view.
+   A fixed 440px cap made a nested scroll box showing ~9 repositories (#136). */
 .repos-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 440px;
-  overflow-y: auto;
   padding-right: 4px;
 }
 

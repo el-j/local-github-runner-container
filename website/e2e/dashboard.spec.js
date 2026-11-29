@@ -122,6 +122,32 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
     });
   });
 
+  // #136: card mode capped the repo list at 440px with its own nested scrollbar,
+  // so only ~9 of 34 repositories were visible; it must flow like table mode.
+  test("repo priority card mode lists every repository without a nested scroll box", async ({ page }) => {
+    const repos = Array.from({ length: 34 }, (_, i) => `el-j/repo-${String(i + 1).padStart(2, "0")}`);
+    await page.route("**/api/fleet", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ runners: [], queued_jobs: [], completed_jobs: [], repo_priority: repos, paused_repos: [], max_runners: 4 }),
+      });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("http://127.0.0.1:49505/");
+    await page.locator("#tab-btn-repos").click();
+    await page.locator("#view-mode-cards").click();
+
+    const list = page.locator("#repos-list");
+    await expect(list.locator(".repo-row")).toHaveCount(34);
+    const { scroll, client } = await list.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+    expect(scroll - client).toBeLessThanOrEqual(1);
+
+    const last = list.locator('.repo-row[data-repo="el-j/repo-34"]');
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+  });
+
   test("drawer behaves as inline panel on desktop and keeps workspace visible", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("http://127.0.0.1:49505/");
