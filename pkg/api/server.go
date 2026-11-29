@@ -64,6 +64,7 @@ func NewServerWithDeps(
 	heartbeatInterval time.Duration,
 	ghClient *github.Client,
 	runnerDriver driver.RunnerDriver,
+	pm ...*github.PriorityManager,
 ) *Server {
 	mux := newRouteMux()
 
@@ -80,7 +81,11 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy(st))
 
 	// Actions
-	mux.HandleFunc("/api/actions/repo-priority", handleRepoPriority(st))
+	var prioMgr *github.PriorityManager
+	if len(pm) > 0 {
+		prioMgr = pm[0]
+	}
+	mux.HandleFunc("/api/actions/repo-priority", handleRepoPriority(st, prioMgr))
 	mux.HandleFunc("/api/actions/workflow", handleWorkflowAction(st, ghClient))
 	mux.HandleFunc("/api/actions/runner", handleRunnerActionWithDeps(st, cfg, ghClient, runnerDriver))
 	mux.HandleFunc("/api/actions/prune", handlePrune(st, runnerDriver))

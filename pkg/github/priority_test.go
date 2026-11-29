@@ -82,9 +82,19 @@ func TestPriorityManager_EmptyFileAndMalformed(t *testing.T) {
 }
 
 func TestPriorityOrderingAmongPrioritizedRepositories(t *testing.T) {
-	pm, _ := NewPriorityManager("", []string{"first", "second"}, nil)
-	jobs := NewReconciler(pm).Reconcile([]state.QueuedJob{{ID: 1, Repo: "second"}, {ID: 2, Repo: "first"}}, 0, 2)
-	if len(jobs) != 2 || jobs[0].Repo != "first" || jobs[1].Repo != "second" {
+	pm, _ := NewPriorityManager("", []string{"First-Repo", "second-repo"}, []string{"Paused-Repo"})
+	jobs := NewReconciler(pm).Reconcile([]state.QueuedJob{{ID: 1, Repo: "second-repo"}, {ID: 2, Repo: "first-repo"}}, 0, 2)
+	if len(jobs) != 2 || jobs[0].Repo != "first-repo" || jobs[1].Repo != "second-repo" {
 		t.Fatalf("order=%+v", jobs)
+	}
+
+	// Verify case-insensitive SortRepos and IsPaused
+	repos := []string{"untracked", "SECOND-REPO", "first-repo"}
+	sorted := pm.SortRepos(repos)
+	if sorted[0] != "first-repo" || sorted[1] != "SECOND-REPO" || sorted[2] != "untracked" {
+		t.Fatalf("unexpected case-insensitive sort: %v", sorted)
+	}
+	if !pm.IsPaused("paused-repo") || !pm.IsPaused("PAUSED-REPO") {
+		t.Fatalf("expected case-insensitive pause detection")
 	}
 }

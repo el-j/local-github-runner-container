@@ -22,7 +22,7 @@ type WorkflowActionPayload struct {
 	Action string `json:"action"`
 }
 
-func handleRepoPriority(st *state.State) http.HandlerFunc {
+func handleRepoPriority(st *state.State, pm ...*github.PriorityManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
@@ -42,6 +42,9 @@ func handleRepoPriority(st *state.State) http.HandlerFunc {
 			payload.Paused = []string{}
 		}
 
+		if len(pm) > 0 && pm[0] != nil {
+			_ = pm[0].Update(payload.Priority, payload.Paused)
+		}
 		st.SetRepoPriority(payload.Priority, payload.Paused)
 		st.AppendLog(fmt.Sprintf("[Go Engine] 🔀 Updated repository priority: %v (paused: %v)", payload.Priority, payload.Paused))
 		writeJSON(w, http.StatusOK, map[string]interface{}{

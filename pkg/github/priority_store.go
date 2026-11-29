@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type priorityFileSchema struct {
@@ -33,6 +34,7 @@ func (pm *PriorityManager) Load() error {
 	pm.paused = make(map[string]bool)
 	for _, p := range schema.Paused {
 		pm.paused[p] = true
+		pm.paused[strings.ToLower(p)] = true
 	}
 	return nil
 }
@@ -40,9 +42,14 @@ func (pm *PriorityManager) Load() error {
 // Save atomically writes the current priority order and pause states to disk.
 func (pm *PriorityManager) Save() error {
 	pm.mu.RLock()
+	seen := make(map[string]bool)
 	pausedList := make([]string, 0, len(pm.paused))
 	for p := range pm.paused {
-		pausedList = append(pausedList, p)
+		lower := strings.ToLower(p)
+		if !seen[lower] {
+			seen[lower] = true
+			pausedList = append(pausedList, p)
+		}
 	}
 	schema := priorityFileSchema{
 		Priority: pm.priority,
@@ -76,6 +83,7 @@ func (pm *PriorityManager) Update(priority, paused []string) error {
 	pm.paused = make(map[string]bool)
 	for _, p := range paused {
 		pm.paused[p] = true
+		pm.paused[strings.ToLower(p)] = true
 	}
 	pm.mu.Unlock()
 
