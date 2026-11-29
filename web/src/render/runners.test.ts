@@ -360,3 +360,99 @@ describe("renderRunners output", () => {
     expect(dom.runnersGrid!.classList.contains("hidden")).toBe(false);
   });
 });
+
+// #138: the Jobs/Runs toggle must group the Runners view too.
+describe("renderRunners grouped by workflow run", () => {
+  const fleetOfOneRun = () => [
+    runner({
+      id: "r1",
+      name: "one",
+      run_id: 46257048362,
+      target_repo: "o/app",
+      workflow_name: "CI",
+      job_name: "check",
+    }),
+    runner({
+      id: "r2",
+      name: "two",
+      run_id: 46257048362,
+      target_repo: "o/app",
+      workflow_name: "CI",
+      job_name: "android-check",
+    }),
+    runner({
+      id: "r3",
+      name: "three",
+      run_id: 77,
+      target_repo: "o/lib",
+      workflow_name: "Release",
+      job_name: "build",
+    }),
+    runner({ id: "r4", name: "idle", target_repo: "" }),
+  ];
+
+  it("groups runner cards by run in runs mode", () => {
+    state.currentGroupingMode = "runs";
+    renderRunners(fleetOfOneRun());
+    const groups = dom.runnersGrid!.querySelectorAll(".runner-run-group");
+    expect(groups).toHaveLength(3);
+    const first = groups[0] as HTMLElement;
+    expect(first.dataset.runId).toBe("46257048362");
+    expect(first.querySelectorAll(".runner-card")).toHaveLength(2);
+    expect(first.textContent).toContain("CI");
+    expect(first.textContent).toContain("o/app");
+    expect(first.textContent).toContain("2 runners");
+    const standby = groups[2] as HTMLElement;
+    expect(standby.textContent).toContain("Standby / Idle");
+    expect(standby.querySelectorAll(".runner-card")).toHaveLength(1);
+  });
+
+  it("adds a header row per run in the table in runs mode", () => {
+    state.currentGroupingMode = "runs";
+    renderRunners(fleetOfOneRun());
+    const rows = [...dom.runnersTableBody!.querySelectorAll("tr")];
+    const headers = rows.filter((r) => r.classList.contains("runner-run-group-row"));
+    expect(headers).toHaveLength(3);
+    expect(headers[0].textContent).toContain("Run #46257048362");
+    expect(headers[0].textContent).toContain("2 runners");
+    // Each header is followed by its own runners.
+    const afterFirst = rows[rows.indexOf(headers[0]) + 1];
+    const afterSecond = rows[rows.indexOf(headers[0]) + 2];
+    expect([afterFirst.textContent, afterSecond.textContent].join(" ")).toMatch(
+      /one[\s\S]*two|two[\s\S]*one/,
+    );
+    expect(headers[2].textContent).toContain("Standby / Idle");
+  });
+
+  it("keeps the flat list in jobs mode", () => {
+    state.currentGroupingMode = "jobs";
+    renderRunners(fleetOfOneRun());
+    expect(dom.runnersGrid!.querySelectorAll(".runner-run-group")).toHaveLength(0);
+    expect(dom.runnersGrid!.querySelectorAll(".runner-card")).toHaveLength(4);
+    expect(dom.runnersTableBody!.querySelectorAll(".runner-run-group-row")).toHaveLength(0);
+  });
+
+  it("uses the runner's run URL, falls back for unnamed runs and omits an empty standby group", () => {
+    state.currentGroupingMode = "runs";
+    renderRunners([
+      runner({
+        id: "x",
+        run_id: 5,
+        target_repo: "o/x",
+        run_url: "https://example.test/run/5",
+        workflow_name: "Deploy",
+      }),
+      runner({ id: "y", run_id: 6, target_repo: "", workflow_name: "" }),
+    ]);
+    const groups = [...dom.runnersGrid!.querySelectorAll<HTMLElement>(".runner-run-group")];
+    expect(groups).toHaveLength(2);
+    expect(groups[0].querySelector("a.run-link")!.getAttribute("href")).toBe(
+      "https://example.test/run/5",
+    );
+    expect(groups[0].textContent).toContain("1 runner");
+    expect(groups[1].querySelector("a.run-link")).toBeNull();
+    expect(groups[1].textContent).toContain("Workflow");
+    expect(groups[1].textContent).toContain("Run #6");
+    expect(dom.runnersGrid!.textContent).not.toContain("Standby / Idle");
+  });
+});

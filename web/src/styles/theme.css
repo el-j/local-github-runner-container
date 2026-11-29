@@ -3521,3 +3521,35 @@ body {
   gap: 6px;
   flex-shrink: 0;
 }
+
+/* Runners grouped by workflow run (Jobs/Runs toggle in "runs" mode, #138) */
+.runner-run-group {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.runner-run-group-header {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.runner-run-group-header b {
+  color: var(--text-main);
+}
+.runner-run-group-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+.runner-run-group-row td {
+  background: rgba(255, 255, 255, 0.03);
+}
+.runner-run-group-row .runner-run-group-header {
+  margin-bottom: 0;
+}
