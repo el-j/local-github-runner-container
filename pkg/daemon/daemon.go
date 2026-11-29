@@ -50,7 +50,7 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	var srv *api.Server
 	if cfg.DashboardEnabled {
 		allowedHosts := []string{cfg.DashboardHost, "localhost", "127.0.0.1"}
-		srv = api.NewServerWithDeps(cfg, st, distDir, staticDir, allowedHosts, dashboardHeartbeat, ghClient, runnerDriver)
+		srv = api.NewServerWithDeps(cfg, st, distDir, staticDir, allowedHosts, dashboardHeartbeat, ghClient, runnerDriver, pm)
 	}
 
 	rec := github.NewReconciler(pm)

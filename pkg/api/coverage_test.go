@@ -606,4 +606,11 @@ failedDone:
 	}
 	cancel()
 	waitDone(t, done)
+
+	// Verify NewServerWithDeps with explicit PriorityManager
+	pm, _ := github.NewPriorityManager("", []string{"repo1"}, nil)
+	sDeps := NewServerWithDeps(&config.Config{}, state.NewState(1, "t", nil), "", "", nil, time.Second, nil, nil, pm)
+	if sDeps == nil {
+		t.Fatal("expected non-nil server with deps")
+	}
 }

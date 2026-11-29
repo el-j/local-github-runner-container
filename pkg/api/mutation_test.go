@@ -13,6 +13,7 @@ import (
 
 	"github.com/el-j/run-zero/pkg/cache"
 	"github.com/el-j/run-zero/pkg/config"
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -72,12 +73,17 @@ func TestHandleSettings_ReportsWhetherATokenIsConfigured(t *testing.T) {
 
 func TestHandleRepoPriority_KeepsGivenListsAndDefaultsMissingOnes(t *testing.T) {
 	st := state.NewState(1, "t", nil)
+	pm, _ := github.NewPriorityManager("", nil, nil)
 	var body struct{ Priority, Paused []string }
-	_ = json.Unmarshal(serve(handleRepoPriority(st), http.MethodPost, `{"priority":["o/a"],"paused":["o/b"]}`).Body.Bytes(), &body)
+	_ = json.Unmarshal(serve(handleRepoPriority(st, pm), http.MethodPost, `{"priority":["o/a"],"paused":["o/b"]}`).Body.Bytes(), &body)
 	if len(body.Priority) != 1 || len(body.Paused) != 1 {
 		t.Fatalf("given lists must be kept: %+v", body)
 	}
-	_ = json.Unmarshal(serve(handleRepoPriority(st), http.MethodPost, `{}`).Body.Bytes(), &body)
+	prio, paused := pm.GetState()
+	if len(prio) != 1 || prio[0] != "o/a" || len(paused) != 1 || paused[0] != "o/b" {
+		t.Fatalf("priority manager not updated: prio=%v paused=%v", prio, paused)
+	}
+	_ = json.Unmarshal(serve(handleRepoPriority(st, pm), http.MethodPost, `{}`).Body.Bytes(), &body)
 	if body.Priority == nil || body.Paused == nil || len(body.Priority) != 0 {
 		t.Fatalf("missing lists must become empty lists: %+v", body)
 	}

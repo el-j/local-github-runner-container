@@ -27,8 +27,10 @@ func NewPriorityManager(filePath string, initialPriority, initialPaused []string
 		}
 	}
 	for _, p := range initialPaused {
-		if strings.TrimSpace(p) != "" {
-			pm.paused[strings.TrimSpace(p)] = true
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			pm.paused[trimmed] = true
+			pm.paused[strings.ToLower(trimmed)] = true
 		}
 	}
 
@@ -43,7 +45,7 @@ func NewPriorityManager(filePath string, initialPriority, initialPaused []string
 func (pm *PriorityManager) IsPaused(repo string) bool {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	return pm.paused[repo]
+	return pm.paused[repo] || pm.paused[strings.ToLower(repo)]
 }
 
 // SortRepos reorders repos so that priority repos appear first in priority order.
@@ -54,6 +56,7 @@ func (pm *PriorityManager) SortRepos(repos []string) []string {
 	prioMap := make(map[string]int)
 	for idx, name := range pm.priority {
 		prioMap[name] = idx
+		prioMap[strings.ToLower(name)] = idx
 	}
 
 	result := make([]string, len(repos))
@@ -62,7 +65,13 @@ func (pm *PriorityManager) SortRepos(repos []string) []string {
 	for i := range result {
 		for j := i + 1; j < len(result); j++ {
 			p1, ok1 := prioMap[result[i]]
+			if !ok1 {
+				p1, ok1 = prioMap[strings.ToLower(result[i])]
+			}
 			p2, ok2 := prioMap[result[j]]
+			if !ok2 {
+				p2, ok2 = prioMap[strings.ToLower(result[j])]
+			}
 
 			if ok1 && ok2 {
 				if p2 < p1 {
