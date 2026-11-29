@@ -6,7 +6,7 @@ import { renderRunners } from "../render/runners";
 import { updateSortHeaderIndicators, toggleSort } from "../sorting";
 import { filterStorageKeys, state } from "../state";
 import { initTerminalSplitter, toggleTerminal } from "../terminal";
-import { setActiveTab, setViewMode } from "../view";
+import { setActiveTab, setGroupingMode, setViewMode, toggleGitHubHosted } from "../view";
 
 /** Re-renders the repositories list with the current state. */
 function rerenderRepos(): void {
@@ -61,6 +61,28 @@ export function initViewControls(): void {
   if (selectViewModeSetting) {
     selectViewModeSetting.onchange = () => {
       setViewMode(selectViewModeSetting.value as "cards" | "table");
+    };
+  }
+
+  const { groupingModeRuns, groupingModeJobs, btnToggleGithubHosted } = dom;
+  if (groupingModeRuns) {
+    groupingModeRuns.onclick = () => {
+      setGroupingMode("runs");
+      renderQueue(state.currentQueuedJobs, state.currentConcurrency);
+      renderCompletedJobs(state.currentCompletedJobs);
+    };
+  }
+  if (groupingModeJobs) {
+    groupingModeJobs.onclick = () => {
+      setGroupingMode("jobs");
+      renderQueue(state.currentQueuedJobs, state.currentConcurrency);
+      renderCompletedJobs(state.currentCompletedJobs);
+    };
+  }
+  if (btnToggleGithubHosted) {
+    btnToggleGithubHosted.onclick = () => {
+      toggleGitHubHosted();
+      renderQueue(state.currentQueuedJobs, state.currentConcurrency);
     };
   }
 }

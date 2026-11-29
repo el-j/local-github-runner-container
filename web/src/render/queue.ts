@@ -8,6 +8,7 @@ import {
   includesFilter,
   normalizeFilter,
 } from "../format";
+import { groupJobsByRun, isGitHubHostedJob, renderGroupedQueueCards, renderGroupedQueueTable } from "./runs";
 import { state } from "../state";
 
 /** The run's GitHub URL. */
@@ -39,9 +40,15 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
     queueJobsCountTag,
     queueJobsView,
   } = dom;
-  if (tabQueueCount) tabQueueCount.textContent = String(queuedJobs.length);
+  const visibleQueueJobs = queuedJobs.filter((j) => {
+    if (!state.showGitHubHosted && isGitHubHostedJob(j)) {
+      return false;
+    }
+    return true;
+  });
+  if (tabQueueCount) tabQueueCount.textContent = String(visibleQueueJobs.length);
   const queueFilter = normalizeFilter(queueSearchInput?.value || "");
-  const filteredQueueJobs = queuedJobs.filter((j) =>
+  const filteredQueueJobs = visibleQueueJobs.filter((j) =>
     includesFilter(
       [
         j.name,
@@ -63,13 +70,13 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
   if (queueBusySlots) queueBusySlots.textContent = String(activeRunners);
   if (queueMaxSlots) queueMaxSlots.textContent = String(maxRunners);
   if (queueFreeSlots) queueFreeSlots.textContent = String(freeSlots);
-  if (queueTotalJobs) queueTotalJobs.textContent = String(queuedJobs.length);
+  if (queueTotalJobs) queueTotalJobs.textContent = String(visibleQueueJobs.length);
 
   if (queueSlotsBadge) {
     queueSlotsBadge.textContent = `${activeRunners}/${maxRunners} SLOTS`;
   }
   if (queueJobsCountTag) {
-    queueJobsCountTag.textContent = `${queuedJobs.length} JOBS`;
+    queueJobsCountTag.textContent = `${visibleQueueJobs.length} JOBS`;
   }
 
   const hasFilteredJobs = filteredQueueJobs.length > 0;
@@ -77,7 +84,7 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
 
   if (!hasFilteredJobs) {
     // With jobs queued, an empty result means the filter matched none of them.
-    const filterMiss = queuedJobs.length > 0;
+    const filterMiss = visibleQueueJobs.length > 0;
     if (queueJobsView) {
       queueJobsView.innerHTML = filterMiss
         ? `
@@ -106,8 +113,12 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
 
   // 1. Render Cards View
   if (queueJobsView) {
-    queueJobsView.innerHTML = filteredQueueJobs
-      .map((j) => {
+    if (state.currentGroupingMode === "runs") {
+      const grouped = groupJobsByRun(filteredQueueJobs);
+      queueJobsView.innerHTML = renderGroupedQueueCards(grouped);
+    } else {
+      queueJobsView.innerHTML = filteredQueueJobs
+        .map((j) => {
         const isRunning = j.status === "in_progress";
         const posTag = j.queue_position
           ? `<span class="priority-rank-badge font-mono" style="margin-right: 0.5rem;">Rank #${j.queue_position}</span>`
@@ -187,43 +198,48 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
         `;
       })
       .join("");
+    }
   }
 
   // 2. Render Table View
-  const filteredQueueForTable = [...filteredQueueJobs].sort((a, b) => {
-    // Each key compares these pairs in turn until one differs.
-    const keys: Record<typeof state.queueSort.key, Array<[string | number, string | number]>> = {
-      position: [
-        [a.queue_position ?? Number.MAX_SAFE_INTEGER, b.queue_position ?? Number.MAX_SAFE_INTEGER],
-      ],
-      status: [[a.status, b.status]],
-      name: [
-        [a.name, b.name],
-        [a.workflow_name ?? "", b.workflow_name ?? ""],
-      ],
-      run: [[a.run_id ?? 0, b.run_id ?? 0]],
-      repo: [
-        [a.repo, b.repo],
-        [a.head_branch ?? "", b.head_branch ?? ""],
-      ],
-      progress: [[a.progress_pct ?? 0, b.progress_pct ?? 0]],
-      wait: [[waitingSince(a), waitingSince(b)]],
-    };
-    const diff = keys[state.queueSort.key].reduce(
-      (acc, [av, bv]) => acc || compareValues(av, bv),
-      0,
-    );
-    return state.queueSort.dir === "asc" ? diff : -diff;
-  });
-
   if (queueTableBody) {
-    queueTableBody.innerHTML = filteredQueueForTable
-      .map((j) => {
-        const isRunning = j.status === "in_progress";
-        const duration = formatDuration(j.started_at || j.created_at);
-        const pct = j.progress_pct ?? 0;
+    if (state.currentGroupingMode === "runs") {
+      const grouped = groupJobsByRun(filteredQueueJobs);
+      queueTableBody.innerHTML = renderGroupedQueueTable(grouped);
+    } else {
+      const filteredQueueForTable = [...filteredQueueJobs].sort((a, b) => {
+        // Each key compares these pairs in turn until one differs.
+        const keys: Record<typeof state.queueSort.key, Array<[string | number, string | number]>> = {
+          position: [
+            [a.queue_position ?? Number.MAX_SAFE_INTEGER, b.queue_position ?? Number.MAX_SAFE_INTEGER],
+          ],
+          status: [[a.status, b.status]],
+          name: [
+            [a.name, b.name],
+            [a.workflow_name ?? "", b.workflow_name ?? ""],
+          ],
+          run: [[a.run_id ?? 0, b.run_id ?? 0]],
+          repo: [
+            [a.repo, b.repo],
+            [a.head_branch ?? "", b.head_branch ?? ""],
+          ],
+          progress: [[a.progress_pct ?? 0, b.progress_pct ?? 0]],
+          wait: [[waitingSince(a), waitingSince(b)]],
+        };
+        const diff = keys[state.queueSort.key].reduce(
+          (acc, [av, bv]) => acc || compareValues(av, bv),
+          0,
+        );
+        return state.queueSort.dir === "asc" ? diff : -diff;
+      });
 
-        return `
+      queueTableBody.innerHTML = filteredQueueForTable
+        .map((j) => {
+          const isRunning = j.status === "in_progress";
+          const duration = formatDuration(j.started_at || j.created_at);
+          const pct = j.progress_pct ?? 0;
+
+          return `
           <tr>
             <td>
               <span class="priority-rank-badge font-mono">#${j.queue_position || 1}</span>
@@ -269,8 +285,9 @@ export function renderQueue(queuedJobs: QueuedJob[], concurrency: { active: numb
             </td>
           </tr>
         `;
-      })
-      .join("");
+        })
+        .join("");
+    }
   }
 
   // Attach workflow control handlers across both card and table buttons

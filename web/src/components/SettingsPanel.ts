@@ -156,6 +156,10 @@ export class SettingsPanelComponent {
                   <option value="auto" ${s.runner_backend === "auto" ? "selected" : ""}>auto (Docker + Hybrid VM)</option>
                   <option value="docker" ${s.runner_backend === "docker" ? "selected" : ""}>docker (Containers only)</option>
                   <option value="orbstack-vm" ${s.runner_backend === "orbstack-vm" ? "selected" : ""}>orbstack-vm (Native macOS Linux VM)</option>
+                  <option value="tart" ${s.runner_backend === "tart" ? "selected" : ""}>tart (Native Apple Silicon macOS VM)</option>
+                  <option value="utm" ${s.runner_backend === "utm" ? "selected" : ""}>utm (Windows 11 VM)</option>
+                  <option value="parallels" ${s.runner_backend === "parallels" ? "selected" : ""}>parallels (Parallels Desktop VM)</option>
+                  <option value="android" ${s.runner_backend === "android" ? "selected" : ""}>android (Android Emulator Runner)</option>
                   <option value="wsl2" ${s.runner_backend === "wsl2" ? "selected" : ""}>wsl2 (Windows WSL2 VM)</option>
                   <option value="multipass" ${s.runner_backend === "multipass" ? "selected" : ""}>multipass (Canonical Multipass VM)</option>
                 </select>

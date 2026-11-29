@@ -118,3 +118,23 @@ func (pm *PriorityManager) MergeDiscovered(discovered []string) {
 		}
 	}
 }
+
+// Boost moves repo to the front of the priority list (Rank #1) and unpauses it if paused.
+func (pm *PriorityManager) Boost(repo string) error {
+	clean := strings.TrimSpace(repo)
+	if clean == "" {
+		return nil
+	}
+	pm.mu.Lock()
+	newPrio := []string{clean}
+	for _, p := range pm.priority {
+		if !strings.EqualFold(p, clean) {
+			newPrio = append(newPrio, p)
+		}
+	}
+	pm.priority = newPrio
+	delete(pm.paused, clean)
+	delete(pm.paused, strings.ToLower(clean))
+	pm.mu.Unlock()
+	return pm.Save()
+}

@@ -36,6 +36,8 @@ type RunnerActionPayload struct {
 	Repo     string `json:"repo,omitempty"`
 	Arch     string `json:"arch,omitempty"`
 	Backend  string `json:"backend,omitempty"`
+	CPUs     int    `json:"cpus,omitempty"`
+	MemoryMB int    `json:"memory_mb,omitempty"`
 }
 
 var validRunnerActions = map[string]bool{
@@ -68,13 +70,16 @@ func decodeRunnerAction(w http.ResponseWriter, r *http.Request) (RunnerActionPay
 	return payload, true
 }
 
-func handleRunnerActionWithDeps(st *state.State, cfg *config.Config, ghClient *github.Client, runnerDriver ...driver.RunnerDriver) http.HandlerFunc {
+func handleRunnerActionWithDeps(st *state.State, cfg *config.Config, ghClient *github.Client, rd driver.RunnerDriver, pm ...*github.PriorityManager) http.HandlerFunc {
+	var prioMgr *github.PriorityManager
+	if len(pm) > 0 {
+		prioMgr = pm[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		payload, ok := decodeRunnerAction(w, r)
 		if !ok {
 			return
 		}
-		rd := firstDriver(runnerDriver)
 
 		switch {
 		case payload.Action == "pause":
@@ -85,7 +90,7 @@ func handleRunnerActionWithDeps(st *state.State, cfg *config.Config, ghClient *g
 			respondOpenTerminal(st, w, r, payload)
 			return
 		case payload.Action == "start" && rd != nil && ghClient != nil:
-			respondManualStart(st, cfg, ghClient, rd, w, r, payload)
+			respondManualStart(st, cfg, ghClient, rd, prioMgr, w, r, payload)
 			return
 		case payload.Action == "stop" && rd != nil && payload.RunnerID != "":
 			if err := stopRunnerWithFallback(r.Context(), rd, st, payload.RunnerID); err != nil {
@@ -234,16 +239,21 @@ func buildManualSpec(cfg *config.Config, payload RunnerActionPayload, repo, arch
 		MemoryMB: 4096,
 		Network:  "host",
 	}
+	if payload.CPUs > 0 {
+		spec.CPUs = payload.CPUs
+	} else if cfg != nil && cfg.RunnerCPUs > 0 {
+		spec.CPUs = cfg.RunnerCPUs
+	}
+	if payload.MemoryMB > 0 {
+		spec.MemoryMB = payload.MemoryMB
+	}
 	if cfg != nil {
-		if cfg.RunnerCPUs > 0 {
-			spec.CPUs = cfg.RunnerCPUs
-		}
 		spec.CacheDir = cfg.HostCacheDir
 	}
 	return spec
 }
 
-func respondManualStart(st *state.State, cfg *config.Config, ghClient *github.Client, rd driver.RunnerDriver, w http.ResponseWriter, r *http.Request, payload RunnerActionPayload) {
+func respondManualStart(st *state.State, cfg *config.Config, ghClient *github.Client, rd driver.RunnerDriver, pm *github.PriorityManager, w http.ResponseWriter, r *http.Request, payload RunnerActionPayload) {
 	targetRepo := payload.Repo
 	if targetRepo == "" {
 		if snap := st.GetSnapshot(); len(snap.RepoPriority) > 0 {
@@ -257,6 +267,14 @@ func respondManualStart(st *state.State, cfg *config.Config, ghClient *github.Cl
 	targetArch := payload.Arch
 	if targetArch == "" {
 		targetArch = "amd64"
+	}
+
+	if pm != nil {
+		_ = pm.Boost(targetRepo)
+		prio, paused := pm.GetState()
+		if st != nil {
+			st.SetRepoPriority(prio, paused)
+		}
 	}
 
 	token, err := ghClient.CreateRegistrationToken(r.Context(), targetRepo, "")

@@ -122,6 +122,14 @@ describe("initViewControls", () => {
     dom.selectViewModeSetting!.value = "table";
     dom.selectViewModeSetting!.dispatchEvent(new Event("change"));
     expect(state.currentViewMode).toBe("table");
+
+    dom.groupingModeRuns!.click();
+    expect(state.currentGroupingMode).toBe("runs");
+    dom.groupingModeJobs!.click();
+    expect(state.currentGroupingMode).toBe("jobs");
+
+    dom.btnToggleGithubHosted!.click();
+    expect(state.showGitHubHosted).toBe(true);
   });
 
   it("tolerates missing elements", () => {

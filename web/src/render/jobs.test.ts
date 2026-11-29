@@ -275,4 +275,33 @@ describe("renderCompletedJobs output", () => {
     expect(dom.jobsList!.innerHTML).toContain(">0s<");
     expect(dom.jobsTableBody!.innerHTML).toContain(">0s<");
   });
+
+  it("renders grouped run cards and stacked table rows in runs grouping mode", () => {
+    state.currentGroupingMode = "runs";
+    const pair = [
+      completed({ id: 1, run_id: 101, repo: "org/repo", name: "test-1", conclusion: "success" }),
+      completed({ id: 2, run_id: 101, repo: "org/repo", name: "test-2", conclusion: "failure" }),
+    ];
+    renderCompletedJobs(pair);
+    expect(dom.jobsList!.innerHTML).toContain("run-group-card");
+    expect(dom.jobsList!.innerHTML).toContain("2 jobs");
+    expect(dom.jobsTableBody!.innerHTML).toContain("stacked-completed-row");
+    expect(dom.jobsTableBody!.innerHTML).toContain("2 jobs in run");
+    state.currentGroupingMode = "jobs";
+  });
+
+  it("filters GitHub-hosted completed jobs when showGitHubHosted is false and includes them when true", () => {
+    state.showGitHubHosted = false;
+    const pair = [
+      completed({ id: 1, repo: "o/r", labels: ["self-hosted"] }),
+      completed({ id: 2, repo: "o/r", labels: ["ubuntu-latest"] }),
+    ];
+    renderCompletedJobs(pair);
+    expect(dom.tabJobsCount!.textContent).toBe("1");
+
+    state.showGitHubHosted = true;
+    renderCompletedJobs(pair);
+    expect(dom.tabJobsCount!.textContent).toBe("2");
+    state.showGitHubHosted = false;
+  });
 });

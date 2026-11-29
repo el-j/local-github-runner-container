@@ -15,6 +15,9 @@ export type SortState<K extends string> = { key: K; dir: SortDirection };
 /** Presentation mode of the lists. */
 export type ViewMode = "cards" | "table";
 
+/** Run grouping display mode for Queue and Done/Failed jobs. */
+export type GroupingMode = "runs" | "jobs";
+
 /** Identifier of a fleet control tab. */
 export type TabName = "runners" | "queue" | "jobs" | "repos";
 
@@ -30,6 +33,9 @@ export interface DashboardState {
   draggedRepo: string | null;
   lastUptimeSeconds: number;
   currentViewMode: ViewMode;
+  currentGroupingMode: GroupingMode;
+  showGitHubHosted: boolean;
+  expandedRunIds: Set<number>;
   currentTab: TabName;
   terminalExpanded: boolean;
   totalLogLines: number;
@@ -67,6 +73,9 @@ export function createState(): DashboardState {
     draggedRepo: null,
     lastUptimeSeconds: 0,
     currentViewMode: (localStorage.getItem("runzero_display_mode") as ViewMode) || "cards",
+    currentGroupingMode: (localStorage.getItem("runzero_grouping_mode") as GroupingMode) || "jobs",
+    showGitHubHosted: localStorage.getItem("runzero_show_github_hosted") === "true",
+    expandedRunIds: new Set<number>(),
     currentTab: "runners",
     terminalExpanded: false,
     totalLogLines: 0,

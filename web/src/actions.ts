@@ -88,7 +88,18 @@ export async function retryFailedJobs(btn: HTMLButtonElement): Promise<void> {
 export async function triggerQueueAction(btn: HTMLButtonElement): Promise<void> {
   const repo = btn.dataset.repo!;
   const runId = parseInt(btn.dataset.runId!, 10);
-  const action = btn.dataset.action as "cancel" | "rerun" | "rerun-failed";
+  const action = btn.dataset.action as "cancel" | "rerun" | "rerun-failed" | "prioritize";
+  if (action === "prioritize") {
+    if (!confirm(`Prioritize and spawn dedicated runner for run #${runId} on ${repo}?`)) return;
+    try {
+      await client.controlRunner("start", { repo });
+      showToast(`Dedicated runner requested for ${repo}`);
+      hooks.refreshState();
+    } catch (err) {
+      showToast(`Prioritize failed: ${(err as Error).message}`, true);
+    }
+    return;
+  }
   if (!confirm(`Are you sure you want to ${action} run #${runId} on ${repo}?`)) return;
   try {
     await client.triggerWorkflowAction(repo, runId, action);
@@ -145,9 +156,26 @@ export async function purgeCacheCategory(btn: HTMLButtonElement): Promise<void> 
  * @param spawnModal - The spawn dialog to close.
  */
 export async function launchRunner(spawnModal: HTMLDialogElement): Promise<void> {
-  const { manualRepoInput, manualArchSelect } = dom;
+  const {
+    manualRepoInput,
+    manualArchSelect,
+    manualCpusInput,
+    manualMemoryInput,
+    manualBackendSelect,
+  } = dom;
   const repo = manualRepoInput ? manualRepoInput.value.trim() : "";
   const arch = manualArchSelect ? manualArchSelect.value : "amd64";
+  const cpus =
+    manualCpusInput && manualCpusInput.value ? parseInt(manualCpusInput.value, 10) : undefined;
+  const memoryMb =
+    manualMemoryInput && manualMemoryInput.value
+      ? parseInt(manualMemoryInput.value, 10)
+      : undefined;
+  const backend =
+    manualBackendSelect && manualBackendSelect.value !== "auto"
+      ? manualBackendSelect.value
+      : undefined;
+
   if (!repo) {
     alert("Please enter a target repository.");
     return;
@@ -155,7 +183,13 @@ export async function launchRunner(spawnModal: HTMLDialogElement): Promise<void>
   spawnModal.close();
   showToast(`Launching runner for ${repo} (${arch})...`);
   try {
-    await client.controlRunner("start", { repo, arch });
+    await client.controlRunner("start", {
+      repo,
+      arch,
+      cpus,
+      memory_mb: memoryMb,
+      backend,
+    });
     showToast(`✓ Runner launched for ${repo}`);
     hooks.refreshState();
   } catch (err) {

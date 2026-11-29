@@ -332,4 +332,35 @@ describe("renderQueue output", () => {
     renderQueue([queued({ queue_position: 0 })], conc);
     expect(dom.queueJobsView!.innerHTML).not.toContain("Rank #");
   });
+
+  it("renders grouped run cards and stacked table rows in runs grouping mode", () => {
+    state.currentGroupingMode = "runs";
+    const pair = [
+      queued({ id: 1, run_id: 42, repo: "org/repo", name: "build", status: "in_progress" }),
+      queued({ id: 2, run_id: 42, repo: "org/repo", name: "test", status: "queued" }),
+    ];
+    renderQueue(pair, conc);
+    expect(dom.queueJobsView!.innerHTML).toContain("run-group-card");
+    expect(dom.queueJobsView!.innerHTML).toContain("2 jobs");
+    expect(dom.queueTableBody!.innerHTML).toContain("stacked-run-row");
+    expect(dom.queueTableBody!.innerHTML).toContain("2 stacked");
+    state.currentGroupingMode = "jobs";
+  });
+
+  it("filters GitHub-hosted jobs when showGitHubHosted is false and includes them when true", () => {
+    state.showGitHubHosted = false;
+    const jobs = [
+      queued({ id: 1, repo: "o/r", labels: ["self-hosted", "arm64"] }),
+      queued({ id: 2, repo: "o/r", labels: ["ubuntu-latest"] }),
+    ];
+    renderQueue(jobs, conc);
+    expect(dom.tabQueueCount!.textContent).toBe("1");
+    expect(dom.queueTotalJobs!.textContent).toBe("1");
+
+    state.showGitHubHosted = true;
+    renderQueue(jobs, conc);
+    expect(dom.tabQueueCount!.textContent).toBe("2");
+    expect(dom.queueTotalJobs!.textContent).toBe("2");
+    state.showGitHubHosted = false;
+  });
 });

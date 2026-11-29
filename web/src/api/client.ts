@@ -130,7 +130,14 @@ export class RunZeroClient {
    */
   async controlRunner(
     action: "start" | "stop" | "drain" | "pause" | "resume" | "open-terminal",
-    options: { runnerId?: string; repo?: string; arch?: string; backend?: string } = {},
+    options: {
+      runnerId?: string;
+      repo?: string;
+      arch?: string;
+      backend?: string;
+      cpus?: number;
+      memory_mb?: number;
+    } = {},
   ): Promise<SuccessResponse & { command?: string; terminal_launched?: boolean }> {
     return this.post("/api/actions/runner", {
       action,
@@ -138,6 +145,8 @@ export class RunZeroClient {
       repo: options.repo,
       arch: options.arch,
       backend: options.backend,
+      cpus: options.cpus,
+      memory_mb: options.memory_mb,
     });
   }
 

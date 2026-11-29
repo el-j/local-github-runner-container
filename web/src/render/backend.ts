@@ -1,4 +1,4 @@
-const VM_BACKEND_HINTS = ["vm", "orb", "multipass", "wsl"];
+const VM_BACKEND_HINTS = ["vm", "orb", "multipass", "wsl", "tart", "utm", "parallels", "android"];
 
 /** Whether a runner backend (orbstack, orbstack-vm, multipass, wsl2, ...) is a VM rather than a container. */
 export function isVmBackend(backend: string | undefined): boolean {

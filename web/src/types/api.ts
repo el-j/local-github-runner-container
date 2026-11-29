@@ -488,6 +488,11 @@ export interface components {
             action: "start" | "stop" | "drain" | "pause" | "resume";
             repo?: string;
             arch?: string;
+            backend?: string;
+            /** Format: int32 */
+            cpus?: number;
+            /** Format: int32 */
+            memory_mb?: number;
         };
         /** @description Information about an ephemeral runner instance */
         RunnerInfo: {

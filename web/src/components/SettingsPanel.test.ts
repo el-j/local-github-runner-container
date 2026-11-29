@@ -54,7 +54,7 @@ describe("SettingsPanelComponent", () => {
   });
 
   it("selects every backend and arch option", async () => {
-    const backends = ["auto", "docker", "orbstack-vm", "wsl2", "multipass"];
+    const backends = ["auto", "docker", "orbstack-vm", "tart", "utm", "parallels", "android", "wsl2", "multipass"];
     const arches = ["both", "arm64", "amd64"];
     for (const [i, b] of backends.entries()) {
       stubFetch(() =>
