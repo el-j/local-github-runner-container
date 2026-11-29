@@ -27,15 +27,20 @@ export default defineConfig({
       timeout: 60000,
     },
     {
-      command: "PYTHONPATH=../src ../.venv-dev/bin/python -m dashboard.server",
+      command:
+        "pnpm --dir ../web run build && pnpm --dir ../web exec vite preview --host 127.0.0.1 --port 49505",
       port: 49505,
       reuseExistingServer: !process.env.CI,
-      timeout: 30000,
-      env: {
-        PYTHONPATH: "../src",
-        DASHBOARD_PORT: "49505",
-        DASHBOARD_HOST: "127.0.0.1",
-      },
+      timeout: 90000,
+    },
+    {
+      // Real control plane + autoscaler against a fake GitHub API, serving its own
+      // dashboard build (journeys.spec.js). Needs Go.
+      command:
+        "pnpm --dir ../web exec vite build --outDir ../test/e2e/.dist --emptyOutDir && cd .. && E2E_DIST_DIR=test/e2e/.dist go run -tags e2e ./test/e2e/harness",
+      port: 49515,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180000,
     },
   ],
 });

@@ -28,27 +28,44 @@ concurrency:
 
 jobs:
   validate-code:
-    name: Python Lint, Type Check & Tests
+    name: Go Engine, TypeSpec, Web & Shell Quality Gates
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          python-version: '3.11'
+          go-version: '1.24'
+          cache: true
 
-      - name: Install pinned dev tooling
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install pnpm dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          (cd spec && pnpm install)
+          (cd web && pnpm install)
 
-      # One entry point shared with local dev and the pre-commit hook: ruff lint + format,
-      # flake8, mypy, interrogate, pytest (100% coverage, warnings are errors), bash -n, shellcheck.
+      - name: Install system tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+
+      - name: Install Go linters
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Quality gates (make check)
-        run: make check PY=python
+        run: make check
 
       - name: Validate Docker Compose Configuration
         run: |
@@ -66,7 +83,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
           cache: 'npm'
           cache-dependency-path: 'website/package-lock.json'
 
@@ -85,10 +102,52 @@ jobs:
           cd website
           npm run build
 
+  validate-dashboard-e2e:
+    name: Dashboard E2E Lifecycle Flows
+    runs-on: ubuntu-latest
+    needs: [validate-code]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # journeys.spec.js runs the real control plane via `go run -tags e2e ./test/e2e/harness`.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: 'website/package-lock.json'
+
+      - name: Install dashboard and website dependencies
+        run: |
+          (cd web && pnpm install)
+          (cd website && npm ci)
+
+      - name: Install Playwright browser
+        run: |
+          cd website
+          npx playwright install --with-deps chromium
+
+      - name: Run dashboard and website end-to-end tests
+        run: |
+          cd website
+          npm run test:e2e
+
   build-containers:
     name: Test Docker Builds
     runs-on: ubuntu-latest
-    needs: [validate-code, validate-website]
+    needs: [validate-code, validate-website, validate-dashboard-e2e]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

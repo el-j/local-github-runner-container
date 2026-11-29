@@ -1,100 +1,105 @@
-# Mutation Testing (issue #17)
+# Mutation Testing
 
-Line coverage (see the `pytest --cov` output in CI, or `make test-suite`) only proves a line was
-*executed* by some test -- not that a test would actually *fail* if that line's logic broke.
-Mutation testing (via [mutmut](https://mutmut.readthedocs.io/)) answers that second question: it
-introduces small, automated bugs ("mutants") into `src/` one at a time and re-runs the relevant
-tests. A mutant that still passes ("survived") means no test actually asserts on that behavior.
+Line coverage says code ran; mutation testing says a test would notice if it
+were wrong. [gremlins](https://github.com/go-gremlins/gremlins) changes the Go
+code one operator at a time (`<` to `<=`, `==` to `!=`, `+` to `-`, …) and
+re-runs the package's tests. A mutant the tests catch is **killed**; one they
+miss **lived**, meaning some behaviour is not pinned by any test.
 
-## Running it locally (Differential & Fast)
-
-Mutation testing runs locally using your development environment and is scoped **only to changed files** to keep feedback fast and avoid burning compute:
+## Running it
 
 ```bash
-# Run mutation testing on only the changed files in your working branch / staged edits
-make mutation-test
-
-# Or run explicitly across all configured source paths
-make mutation-test-all
-
-# Generate or refresh trend dashboard artifacts
-make mutation-report
+make mutate                        # every Go package, fails below 97% efficacy
+gremlins unleash --workers 1 --timeout-coefficient 30 ./pkg/driver   # one package
 ```
 
-Under the hood, `make mutation-test` executes `scripts/mutation_changed.py`, which:
-1. Detects staged, unstaged, or branch-modified Python files under `src/` (comparing against `main`).
-2. Filters out boilerplate/template files in `do_not_mutate` (such as `src/version.py`).
-3. If no `src/` Python files changed, exits in milliseconds with `0` compute minutes consumed.
-4. If files changed, dynamically isolates mutmut to mutate only those files.
+`make mutate` runs one package at a time with one worker. With several
+workers the slower packages (`pkg/daemon`, `pkg/driver`, `pkg/github`) time
+out instead of finishing, which hides surviving mutants. It is too slow for
+every commit, so CI runs it weekly and on demand
+([`mutation.yml`](./.github/workflows/mutation.yml)); `make check` keeps the
+100% line-coverage gate on every commit.
 
-## CI Wiring & Cloud Minute Conservation
+The gate is **test efficacy** (killed ÷ (killed + lived)) per package,
+`MUTATION_EFFICACY` in [`mk/go.mk`](./mk/go.mk), currently 97%.
 
-To avoid wasting GitHub Actions runner minutes:
-- **Automated CI triggers (schedule / PR) are disabled**: mutation testing is not run on standard pull requests or cron jobs.
-- **Manual dispatch (`workflow_dispatch`)**: available in `.github/workflows/mutation-test.yml` if an explicit full cloud audit is ever needed.
-- Developers run `make mutation-test` locally or via pre-push hooks (`RUNZERO_MUTATION_ON_PUSH=1 git push`).
+## Current result
 
-- `reports/mutation/latest.md` (human-readable dashboard)
-- `reports/mutation/history.json` (rolling trend points)
-- `reports/mutation/mutmut-results.txt` (raw status output)
-- `mutants/mutmut-cicd-stats.json` (machine-readable totals)
+Every Go package kills every mutant except `pkg/github`, which kills 205 of
+210. Its 5 survivors are **equivalent mutants**: changes no input can tell
+apart from the original.
 
-The dashboard is also appended to GitHub Actions' job summary for weekly drift visibility.
+| Location | Why it cannot be killed |
+|---|---|
+| `client.go` quota check, `rl.Limit > 0` → `>= 0` | Differs only for a limit of 0 with a reset in the future, which GitHub never reports |
+| `priority.go`, `p2 < p1` → `<=` | The two priorities are always distinct |
+| `reconciler.go`, priority, time and job-ID ordering (`<` → `<=`) | Each comparison only runs on values already known to differ |
 
-## Equivalent-mutant policy
+Mutants reported as **not covered** are not counted in efficacy. They are
+either constants (for example `5 * time.Second` in a `var` or `const`), which
+Go's coverage profile does not track, or conditions in `switch` cases that
+gremlins maps to no covered block although `go test -cover` shows them run.
 
-Use the following policy when triaging survivors:
+## Keeping it at 100%
 
-- `Missing assertion gap`: changed behavior is externally observable and should fail a test.
-- `Equivalent mutant`: mutation only changes diagnostics, log text, or non-functional literals.
+When a mutant lives, prefer, in order:
 
-To reduce low-value noise, mutmut is configured with narrow `do_not_mutate` **file globs** for
-template-heavy and version-metadata modules (currently `src/drivers/orbstack_templates.py` and
-`src/version.py`). This keeps triage focused on control-flow and behavior mutations that can impact
-real workloads.
+1. **A test that pins the behaviour** — usually a missing boundary
+   (exactly at a limit) or an untested branch.
+2. **Simpler code**, when the mutant is equivalent because the code is
+   redundant: `min`/`max` instead of a clamp, dropping a guard the callee
+   already performs, removing a dead write. This removed most equivalent
+   mutants so far.
+3. **Documenting it above**, only when neither applies.
 
-## Baseline
+Tests that exist mainly to kill mutants live in each package's
+`mutation_test.go`.
 
-First real completed run against `src/` in full (315 unit tests, 19 mutated files), recorded here
-for future drift comparison:
+## Dashboard (TypeScript)
 
-| | Count | % |
-|---|---|---|
-| Total mutants | 5157 | 100% |
-| Killed | 2502 | 48.5% |
-| Survived | 2643 | 51.3% |
-| Timeout | 12 | 0.2% |
+The dashboard is gated by Vitest with 100% statement, branch, function and
+line coverage (`web/vite.config.ts`) on every commit, and mutation-tested with
+[Stryker](https://stryker-mutator.io/) weekly and on demand:
 
-**51% survival is an honest, real number, not a target already met.** It's dominated by two very
-different things mixed together:
+```bash
+make mutate-web          # or: cd web && pnpm run mutate
+```
 
-- Genuine missing-assertion gaps -- e.g. an `or` mutated to `and` in a conditional with no test
-  distinguishing the two branches (see issue #22 for a concrete example from
-  `workflow_inspector.py`).
-- Low-value/likely-equivalent mutants -- e.g. mutmut's automatic string-literal mutation on a
-  default-parameter value nothing ever asserts against (`"ubuntu:24.04"` -> `"XXubuntu:24.04XX"`).
-  Killing every one of these would mean writing tests whose only purpose is satisfying the
-  mutation tool, not verifying real behavior.
+The run takes about 25 minutes, writes an HTML report to
+`web/reports/mutation/index.html`, and keeps an incremental result in
+`web/reports/stryker-incremental.json`. Later runs only retest mutants in
+changed code. Both files are git-ignored. The weekly
+[`mutation.yml`](./.github/workflows/mutation.yml) job uploads the report as
+an artifact.
 
-Untangling which survivors are which, module by module, was systematically tracked across issues #30 through #36 and resolved as part of Milestone 2 and Milestone 8 (#60).
+`web/stryker.config.mjs` points `tsconfigFile` at a file that does not exist.
+Stryker rewrites the sandbox's tsconfig through the TypeScript JS API, which
+TypeScript 7 no longer ships, and our tsconfig has nothing to rewrite.
 
-## Module Triage Outcomes & Equivalent-Mutant Classifications
+### Current result
 
-The table below summarizes the triage classifications and equivalent-mutant justifications across all runtime modules:
+Every module the dashboard uses scores **100%**. The whole of `web/src`
+scores about **94%** (first run: 72.47%), and the `break` threshold is 93.
 
-| Module | Dominant Survivor Types | Classification & Justification | Validated In |
-|---|---|---|---|
-| `drivers/orbstack_templates.py` | Shell template script text, heredocs, env variable assignments | **Equivalent**: String-literal formatting templates. Changes do not alter Python runtime execution logic; excluded via `do_not_mutate`. | `tests/test_orbstack_driver.py` |
-| `version.py` | Git fallback version strings, semantic version constant | **Equivalent**: Pure metadata constants; excluded via `do_not_mutate`. | `tests/test_version.py` |
-| `drivers/orbstack_vm_driver.py` (#30) | VM boot retries, staging image names, IP discovery loops | **Killed / Equivalent**: Genuine control flow (readiness polling, retries) killed via `test_orbstack_driver.py`. Diagnostic log strings classified as equivalent. | `tests/test_orbstack_driver.py` |
-| `dashboard/state.py` (#31) | Metrics dictionary keys, ring-buffer slice bounds, uptime math | **Killed / Equivalent**: State shape, queue broadcasting, and byte formatting math locked via targeted assertions. | `tests/test_dashboard_server.py` |
-| `vm_bridge.py` (#32) | Route normalization, path segment extraction, action dispatch | **Killed / Equivalent**: Dispatch table mappings, route slash trimming, and destroy fallback assertions added. | `tests/test_vm_bridge.py` |
-| `drivers/docker_driver.py` (#33) | Architecture label defaults, proxy URL branching, container removal flags | **Killed / Equivalent**: Explicit assertions verify `amd64`/`arm64` labels, network URL switching, and return codes. | `tests/test_docker_driver.py` |
-| `autoscaler.py` (#33) | Scaling comparisons (`< MIN_RUNNERS`, `< MAX_RUNNERS`), modulo rotation | **Killed**: Added tests asserting cap enforcement, rotation order, and hybrid routing driver selection. | `tests/test_autoscaler_loop.py` |
-| `bridge_driver.py` (#34) | Target backend passthrough, JSON error parsing, bearer auth headers | **Killed**: Assertions verify authentication forwarding and request timeout handling. | `tests/test_driver_factory.py` |
-| `reconciler.py` (#34) | Active job ID matching, zombie threshold comparisons | **Killed**: Assertions lock runner name prefix matching, active job lookups, and unregistration refusal guards. | `tests/test_reconciler.py` |
-| `github_api.py` (#34) | Pagination URL queries, rate limit quota extraction, HTTP error status | **Killed**: Added list pagination assertions and rate limit header parser tests. | `tests/test_github_api.py` |
-| `config.py` | Integer/boolean parsing bounds, choice validation | **Killed**: String boolean mappings, integer bounds check, and architecture alias normalization locked. | `tests/test_config.py` |
-| `http_security.py` | Host header parsing, IP address validation, request length limits | **Killed**: Rejection status codes (400, 413, 421) and hostname normalizations verified. | `tests/test_http_security.py` |
-| `workflow_inspector.py` | YAML indentation calculation, quotation stripping, matrix suffix base | **Killed**: Conditionals (`or` vs `and`), matrix base name parsing, and service trigger detection verified. | `tests/test_workflow_inspector.py` |
+The remaining survivors (213) are all in seven components that nothing in
+the app imports: `Header`, `CapacityMeter`, `CachePanel`, `PriorityManager`,
+`QueueView`, `RunnerFleet` and `SettingsPanel` in `web/src/components/`. The
+`render/` modules and `settings.ts` replaced them. Only `BuildImagesModal` is
+used, and it scores 100%.
 
+How the live code got there:
+
+- **Snapshots of rendered markup.** Each renderer's cards, table rows and
+  empty states are snapshotted, with the clock and locale fixed by
+  `pinClockAndLocale()` in `web/test/helpers.ts`, so they match on every
+  machine.
+- **Order tests for every sort key** in both directions, with tie-breakers
+  checked in either input order (a sort only compares some pairs).
+- **Checks after the fact, not inside mocks.** An `expect` inside a mocked
+  call is swallowed when the code under test catches errors.
+- **Simpler code where a survivor was redundant:** shared `describe()`
+  helpers instead of per-view copies, sort keys compared as pairs instead of
+  concatenated strings, and guards that never changed a result removed.
+
+Run with `--force` to check a result: incremental mode can keep a stale
+result for module-level constants.

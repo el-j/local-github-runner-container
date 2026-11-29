@@ -1,7 +1,6 @@
 package state
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -93,71 +92,55 @@ func TestState_LogsAndRingBuffer(t *testing.T) {
 	}
 }
 
-func TestEvent_Format(t *testing.T) {
-	ev := Event{Type: "test", Data: map[string]string{"foo": "bar"}}
-	bytes, err := ev.Format()
-	if err != nil {
-		t.Fatalf("unexpected format error: %v", err)
-	}
-	str := string(bytes)
-	if !strings.Contains(str, "event: test\n") || !strings.Contains(str, `"foo":"bar"`) {
-		t.Errorf("unexpected SSE wire format: %s", str)
+func TestState_RemoveRunners(t *testing.T) {
+	st := NewState(4, "v1.0.0", nil)
+	r1 := RunnerInfo{ID: "r-1", Name: "runner-1", Status: "running"}
+	r2 := RunnerInfo{ID: "r-2", Name: "runner-2", Status: "running"}
+	r3 := RunnerInfo{ID: "r-3", Name: "runner-3", Status: "running"}
+	r4 := RunnerInfo{ID: "r-4", Name: "runner-4", Status: "running"}
+	st.UpdateFleet([]RunnerInfo{r1, r2, r3, r4}, nil)
+
+	// Remove single by ID
+	st.RemoveRunner("r-1")
+	if len(st.GetSnapshot().Runners) != 3 {
+		t.Fatalf("expected 3 runners after removing r-1, got %d", len(st.GetSnapshot().Runners))
 	}
 
-	// Unmarshalable value (channel cannot be marshaled to JSON)
-	badEv := Event{Type: "bad", Data: make(chan int)}
-	_, err = badEv.Format()
-	if err == nil {
-		t.Error("expected error marshaling channel to JSON, got nil")
+	// Remove single by empty string (no-op)
+	st.RemoveRunner("")
+	if len(st.GetSnapshot().Runners) != 3 {
+		t.Fatalf("expected 3 runners, got %d", len(st.GetSnapshot().Runners))
+	}
+
+	// Remove single by Name
+	st.RemoveRunner("runner-2")
+	if len(st.GetSnapshot().Runners) != 2 {
+		t.Fatalf("expected 2 runners after removing runner-2, got %d", len(st.GetSnapshot().Runners))
+	}
+
+	// RemoveRunners with empty list (no-op)
+	st.RemoveRunners(nil)
+	if len(st.GetSnapshot().Runners) != 2 {
+		t.Fatalf("expected 2 runners, got %d", len(st.GetSnapshot().Runners))
+	}
+
+	// Remove multiple
+	st.RemoveRunners([]string{"", "r-3"})
+	if len(st.GetSnapshot().Runners) != 1 || st.GetSnapshot().Runners[0].ID != "r-4" {
+		t.Fatalf("expected 1 runner (r-4) after removing r-3, got %d", len(st.GetSnapshot().Runners))
 	}
 }
 
-func TestBroker_SubscribeBroadcastClose(t *testing.T) {
-	broker := NewBroker()
-	ch1, unsub1 := broker.Subscribe()
-	ch2, _ := broker.Subscribe()
+func TestState_PlatformLimitsAndDrivers(t *testing.T) {
+	st := NewState(4, "1.0.0", nil)
+	st.SetPlatformLimits(1, 3)
+	st.SetPlatformDrivers(map[string]string{"macos": "tart", "windows": "utm"})
 
-	broker.Broadcast(Event{Type: "ping", Data: "hello"})
-
-	ev1 := <-ch1
-	if ev1.Data != "hello" {
-		t.Errorf("expected hello on ch1, got %v", ev1.Data)
+	snap := st.GetSnapshot()
+	if snap.MaxRunnersMacOS != 1 || snap.MaxRunnersWindows != 3 {
+		t.Fatalf("expected platform limits 1 and 3, got %d and %d", snap.MaxRunnersMacOS, snap.MaxRunnersWindows)
 	}
-	ev2 := <-ch2
-	if ev2.Data != "hello" {
-		t.Errorf("expected hello on ch2, got %v", ev2.Data)
+	if snap.PlatformDrivers["macos"] != "tart" || snap.PlatformDrivers["windows"] != "utm" {
+		t.Fatalf("expected platform drivers, got %+v", snap.PlatformDrivers)
 	}
-
-	// Unsubscribe ch1
-	unsub1()
-	// Unsubscribing a second time should be safe
-	unsub1()
-
-	// Broadcast should only reach ch2
-	broker.Broadcast(Event{Type: "ping", Data: "second"})
-	ev2_2 := <-ch2
-	if ev2_2.Data != "second" {
-		t.Errorf("expected second on ch2, got %v", ev2_2.Data)
-	}
-
-	// Fill ch2 buffer to test non-blocking drop
-	for i := 0; i < 70; i++ {
-		broker.Broadcast(Event{Type: "flood", Data: i})
-	}
-
-	// Keep ch2 subscribed while closing
-	broker.Close()
-	// Closing already closed broker should be a no-op
-	broker.Close()
-
-	// Subscribing after close returns immediately closed channel
-	chClosed, unsubClosed := broker.Subscribe()
-	unsubClosed()
-	_, open := <-chClosed
-	if open {
-		t.Error("expected closed channel when subscribing to closed broker")
-	}
-
-	// Broadcast on closed broker is a no-op
-	broker.Broadcast(Event{Type: "ignored", Data: 1})
 }

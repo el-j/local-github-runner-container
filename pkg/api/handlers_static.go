@@ -5,7 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/el-j/run-zero/web"
 )
+
+// embeddedFS is the UI bundle compiled into the binary; tests substitute it.
+var embeddedFS interface {
+	ReadFile(name string) ([]byte, error)
+} = web.DistFS
 
 func handleStatic(distDir string, staticDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +32,10 @@ func handleStatic(distDir string, staticDir string) http.HandlerFunc {
 			return
 		}
 
+		if serveRootStaticFile(w, path, distDir, staticDir) {
+			return
+		}
+
 		// Legacy files
 		if path == "/dashboard.css" || path == "/dashboard.js" {
 			serveLegacy(w, r, staticDir, path[1:])
@@ -33,6 +44,10 @@ func handleStatic(distDir string, staticDir string) http.HandlerFunc {
 
 		writeError(w, http.StatusNotFound, "Not found")
 	}
+}
+
+func isEmbeddedFallbackEligible(distDir string) bool {
+	return distDir == "web/dist" || distDir == "" || distDir == "embedded"
 }
 
 func serveIndex(w http.ResponseWriter, distDir, staticDir string) {
@@ -52,6 +67,16 @@ func serveIndex(w http.ResponseWriter, distDir, staticDir string) {
 		return
 	}
 
+	// Fallback to embedded bundle in binary when running in standard standalone mode
+	if isEmbeddedFallbackEligible(distDir) {
+		if data, err := embeddedFS.ReadFile("dist/index.html"); err == nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
+	}
+
 	writeError(w, http.StatusNotFound, "Index not found")
 }
 
@@ -63,8 +88,17 @@ func serveAsset(w http.ResponseWriter, r *http.Request, distDir, assetRel string
 	full := filepath.Join(distDir, "assets", assetRel)
 	data, err := os.ReadFile(full)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Asset not found")
-		return
+		if isEmbeddedFallbackEligible(distDir) {
+			if embData, embErr := embeddedFS.ReadFile("dist/assets/" + assetRel); embErr == nil {
+				data = embData
+			} else {
+				writeError(w, http.StatusNotFound, "Asset not found")
+				return
+			}
+		} else {
+			writeError(w, http.StatusNotFound, "Asset not found")
+			return
+		}
 	}
 
 	if strings.HasSuffix(assetRel, ".css") {
@@ -86,7 +120,6 @@ func serveFont(w http.ResponseWriter, fontName, distDir, staticDir string) {
 		filepath.Join(distDir, "fonts", fontName),
 		filepath.Join(staticDir, "fonts", fontName),
 		filepath.Join("web/public/fonts", fontName),
-		filepath.Join("src/dashboard/static/fonts", fontName),
 	}
 
 	for _, cand := range candidates {
@@ -97,6 +130,16 @@ func serveFont(w http.ResponseWriter, fontName, distDir, staticDir string) {
 			return
 		}
 	}
+
+	if isEmbeddedFallbackEligible(distDir) {
+		if data, err := embeddedFS.ReadFile("dist/fonts/" + fontName); err == nil {
+			w.Header().Set("Content-Type", "font/woff2")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
+	}
+
 	writeError(w, http.StatusNotFound, "Font not found")
 }
 
@@ -114,4 +157,52 @@ func serveLegacy(w http.ResponseWriter, r *http.Request, staticDir, filename str
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func serveRootStaticFile(w http.ResponseWriter, path, distDir, staticDir string) bool {
+	name := strings.TrimPrefix(path, "/")
+	if name == "" || strings.Contains(name, "..") || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return false
+	}
+
+	contentType := ""
+	switch {
+	case strings.HasSuffix(name, ".svg"):
+		contentType = "image/svg+xml"
+	case strings.HasSuffix(name, ".ico"):
+		contentType = "image/x-icon"
+	case strings.HasSuffix(name, ".png"):
+		contentType = "image/png"
+	case strings.HasSuffix(name, ".webmanifest"):
+		contentType = "application/manifest+json"
+	default:
+		return false
+	}
+
+	candidates := []string{
+		filepath.Join(distDir, name),
+		filepath.Join(staticDir, name),
+		filepath.Join("web/public", name),
+	}
+
+	for _, cand := range candidates {
+		if data, err := os.ReadFile(cand); err == nil {
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return true
+		}
+	}
+
+	if isEmbeddedFallbackEligible(distDir) {
+		if data, err := embeddedFS.ReadFile("dist/" + name); err == nil {
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return true
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "File not found")
+	return true
 }

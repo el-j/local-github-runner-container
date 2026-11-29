@@ -1,20 +1,30 @@
 import type { FleetState } from "../api/client";
 
+/** Top banner showing connection state, API quota and billing minutes. */
 export class HeaderComponent {
   private container: HTMLElement;
 
+  /** @param container - Element the header is rendered into. */
   constructor(container: HTMLElement) {
     this.container = container;
   }
 
+  /**
+   * Renders the header.
+   *
+   * @param state - Latest fleet snapshot; quota and billing show "—" when absent.
+   * @param connected - Whether the live stream is connected (affects the status dot).
+   */
   render(state?: FleetState, connected: boolean = true) {
-    const quotaUsed = state?.rate_limit_limit && state?.rate_limit_remaining !== undefined
-      ? `${state.rate_limit_remaining}/${state.rate_limit_limit}`
-      : "—";
+    const quotaUsed =
+      state?.rate_limit_limit && state?.rate_limit_remaining !== undefined
+        ? `${state.rate_limit_remaining}/${state.rate_limit_limit}`
+        : "—";
 
-    const billingMinutes = state?.actions_billing?.total_minutes_used !== undefined
-      ? `${state.actions_billing.total_minutes_used}m`
-      : "—";
+    const billingMinutes =
+      state?.actions_billing?.total_minutes_used !== undefined
+        ? `${state.actions_billing.total_minutes_used}m`
+        : "—";
 
     this.container.innerHTML = `
       <header class="header glass-panel" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">

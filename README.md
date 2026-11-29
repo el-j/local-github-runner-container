@@ -26,6 +26,7 @@
 - [Key Features](#-key-features)
 - [Proxy Registries & Upstream Ecosystem](#-proxy-registries--upstream-ecosystem)
 - [Architecture Overview](#-architecture-overview)
+- [Dashboard Live Contract (State, Retention, Retry)](#-dashboard-live-contract-state-retention-retry)
 - [Repository Structure](#-repository-structure)
 - [Quick Start](#-quick-start)
 - [Automatic Cloud Fallback in Workflows](#-automatic-cloud-fallback-in-workflows)
@@ -58,17 +59,20 @@ RunZero is the **first local runner fleet that gives you the choice between ultr
 
 | Engine Backend | Upstream Runtime | Best Used For | Verification Status |
 |---|---|---|---|
-| 🐳 **Docker Containers** (`RUNNER_BACKEND=docker`) | [Docker Engine](https://docs.docker.com/engine/) / [OrbStack](https://orbstack.dev/) | Fast unit tests, linting, build pipelines, JS/Node/Python steps (**instant ~0.3s boot, ~20MB RAM**). | ✅ Unit-tested + automated e2e in CI |
+| 🐳 **Docker Containers** (`RUNNER_BACKEND=docker`) | [Docker Engine](https://docs.docker.com/engine/) / [OrbStack](https://orbstack.dev/) | Fast unit tests, linting, build pipelines, JS/Node/Go steps (**instant ~0.3s boot, ~20MB RAM**). | ✅ Unit-tested + automated e2e in CI |
 | 💻 **OrbStack Linux Machines** (`RUNNER_BACKEND=orbstack-vm`) | [OrbStack Virtualization](https://orbstack.dev/) | **Full systemd support**, background daemons, headless Chrome/Lighthouse, unconfined Docker daemon. | ✅ Unit-tested + manually verified against real OrbStack VMs |
+| 🍎 **macOS Tart VMs** (`RUNNER_BACKEND=tart-vm`) | [Tart (Virtualization.framework)](https://tart.run/) | Native macOS Xcode, dmg/codesign, Apple Silicon & cross-compilation (Apple licence limit of 2 concurrent VMs per Mac). | ✅ Unit-tested against Tart CLI |
+| 🪟 **Windows VMs** (`RUNNER_BACKEND=windows-vm`) | [UTM](https://mac.getutm.app/) / [Parallels](https://www.parallels.com/) | Native Windows 11 ARM64/x64 MSVC builds, packaging, PowerShell scripts. | ✅ Unit-tested against utmctl/prlctl |
 | 🪟 **Windows WSL2** (`RUNNER_BACKEND=wsl2`) | [Windows Subsystem for Linux 2](https://learn.microsoft.com/en-us/windows/wsl/) | Native Linux VM execution on Windows 10/11 & Windows Server. | ⚠️ Unit-tested only — **not yet verified against a real Windows/WSL2 host** |
 | 🐧 **Canonical Multipass** (`RUNNER_BACKEND=multipass`) | [Canonical Multipass](https://multipass.run/) | Universal cross-platform VM backend for macOS, Linux, and Windows. | ⚠️ Unit-tested only — **not yet verified against a real Multipass install** |
 
-The WSL2 and Multipass drivers register and run ephemeral runners and are covered by unit tests that verify command
-construction (every `subprocess` call to `wsl.exe` / `multipass` is mocked at the call site), but
-neither has been exercised against real hardware — this project has been developed and driven
-entirely from a macOS host with OrbStack. See [`E2E_TESTING.md`](E2E_TESTING.md) and
-[issue #12](https://github.com/el-j/run-zero/issues/12) for the full honest breakdown and how to
-help verify one of these backends for real.
+The WSL2 and Multipass drivers (`pkg/driver/wsl.go`, `pkg/driver/multipass.go`) launch a fresh guest
+per job, install and register an ephemeral runner there, and remove the guest when its job is done.
+Their unit tests verify every `wsl.exe` / `multipass` command through a mocked executor, but neither
+has been exercised against real hardware: this project is developed on a macOS host with OrbStack.
+When the daemon runs in Docker, these engines are driven through the host VM bridge like OrbStack.
+See [`E2E_TESTING.md`](E2E_TESTING.md) and [issue #12](https://github.com/el-j/run-zero/issues/12)
+for how to help verify one of these backends for real.
 
 ---
 
@@ -90,9 +94,57 @@ jobs:
     runs-on: [ self-hosted, local, browser ]  # or 'vm', 'e2e', 'lighthouse', 'systemd'
     steps:
       - run: npx lhci autorun
+
+# 3. Job with service containers (or a job container) -> routed to a VM too,
+#    detected from the workflow file at the run's commit
+jobs:
+  integration:
+    runs-on: [ self-hosted, local ]
+    services:
+      postgres:
+        image: postgres:16
 ```
 
+A job goes to a VM when a `VM_TRIGGER_LABELS` word appears in its labels, job name or workflow
+name, or when its workflow needs something a container runner cannot give it. Container runners
+share the host's Docker daemon through its socket, so Docker resolves bind mounts on the host, not
+in the job's workspace, publishes ports on the host, not on the job's `localhost`, and the
+container has no systemd. RunZero reads the job's steps at the run's commit and sends it to a VM
+when it finds:
+
+| Reason | Detected from |
+|---|---|
+| `services` | `services:` or `container:` on the job |
+| `docker-action` | a `uses: docker://…` step |
+| `docker-run` | `docker run` with `-v`/`--volume`/`--mount`, `-p`/`--publish` or host networking |
+| `docker-compose` | `docker compose up` / `run` (or `docker-compose`) |
+| `kubernetes` | `kind create cluster`, `minikube start`, `k3d cluster create`, or the kind/minikube/k3d setup actions |
+| `systemd` | `systemctl` |
+
+Plain `docker build` and `docker run --rm image cmd` stay in a container. Each workflow file is
+fetched once per commit and cached, and the log says why a job was sent to a VM.
+
 ---
+
+## 🖥️ How VM Runners Are Built & Registered
+
+VM-routed jobs (E2E, Lighthouse, anything needing a real Docker daemon or systemd) run in an
+ephemeral OrbStack VM **cloned** (`orbctl clone`) from a golden base image `runzero-vm-base-<arch>`:
+
+- **Golden image** (`make build-vm-base`, also run by `make start`): Docker engine, the shared
+  toolchain from `docker/provision-toolchain.sh` (Node via nvm, pnpm, .NET, Chrome, Playwright deps,
+  `libatomic1`, ...) and the Actions runner in `/home/runner/actions-runner`. It is stamped with the
+  runner version **and** a hash of the provisioning script, so editing the script marks it stale and
+  the next build refreshes it. Golden images are templates: they are never listed as runners and
+  never pruned.
+- **Per job**: the bridge clones the image, starts it, then registers an `--ephemeral` runner with the
+  job's labels (`local`, arch). If registration fails the VM is deleted rather than left idle.
+  `localhost` is made IPv4-only in the VM (GitHub-hosted behaviour) so services bound to
+  `127.0.0.1` work. VM names are sanitised to OrbStack's hostname rules; the repo mapping is kept
+  in the bridge's persisted instance store (`~/.local-github-runner/state/bridge-instances.json`).
+- **Rate limits**: GitHub list calls use ETag revalidation (`304` is free), calls stop while the
+  quota is exhausted, and the completed-jobs history sweep runs in the background every 5 minutes so
+  it can never delay job detection.
 
 ## 📦 Proxy Registries & Upstream Ecosystem
 
@@ -206,32 +258,54 @@ job outright.
 
 ---
 
+## 📡 Dashboard Live Contract (State, Retention, Retry)
+
+The dashboard is driven directly from the `/api/fleet` snapshot plus `/api/cache` and `/api/logs`
+support endpoints.
+
+- **Fleet snapshot (`/api/fleet`)** includes:
+  - Active runners, queue, and completed jobs
+  - Capacity (`busy_runners`, `free_slots`, `max_runners`)
+  - Repo priority / paused repos
+  - Rate-limit and Actions billing telemetry
+- **Completed job retention**:
+  - Up to `100` completed jobs are retained in memory (`pkg/state/history.go`)
+  - Jobs are sorted newest-first by `completed_at`
+- **Failure diagnosis parity**:
+  - Failed/timed-out/cancelled jobs include a human-readable `failure_reason`
+  - `failed_step` and top annotation messages are included where available
+- **Runner cleanup evidence**:
+  - Before finished runners are pruned, the daemon retains the last runner log tail
+  - Up to `100` runner log tails are retained, each capped at `16 KiB`
+- **Retry semantics**:
+  - The UI calls `/api/actions/workflow` with `rerun` or `rerun-failed`
+  - Retry actions mark history as dirty so the next autoscaler cycle bypasses the normal refresh throttle and updates completed-job history immediately
+- **Placeholder/TODO audit (dashboard + backend shipped paths)**:
+  - Audit command: `rg "TODO|FIXME|stub|placeholder" web/src pkg --glob "**/*.{ts,tsx,go}"`
+  - Result: no unresolved TODO/FIXME/stub markers in shipped TypeScript/Go sources (remaining `placeholder=...` matches are HTML input placeholder attributes)
+
+---
+
 ## 📁 Repository Structure
 
 ```text
 .
-├── src/                                   # 🐍 Pure Python Application Code
-│   ├── autoscaler.py                      #    Dynamic queue monitor, rate limiter, zombie healer & hybrid router
-│   ├── version.py                         #    Dynamic SemVer resolver (main: 0.0.1, develop: beta, feat: alpha)
-│   └── drivers/                           #    Pluggable Execution Drivers
-│       ├── __init__.py                    #    RunnerDriver interface & discovery factory
-│       ├── docker_driver.py               #    Docker container engine
-│       ├── orbstack_vm_driver.py          #    OrbStack macOS Linux VM engine (with golden base cloning)
-│       ├── wsl_driver.py                  #    Windows WSL2 engine (with proxy caching)
-│       └── multipass_driver.py            #    Canonical Multipass engine (with proxy caching)
+├── cmd/runzero/                           # ⚙️ CLI entrypoints (daemon, bridge, doctor, parity, VM base build)
+├── pkg/                                   # 🧠 Go engine modules (api, daemon, driver, github, state, reaper, ...)
+├── web/                                   # 🖥️ TypeScript/Vite dashboard (live fleet UI + API client)
+│   ├── src/                               #    Dashboard TS, styles, generated OpenAPI types
+│   ├── dist/                              #    Production bundle served by the Go daemon
+│   └── package.json                       #    Dashboard dependencies and scripts
 ├── docker/                                # 🐳 Container Build Manifests & Entrypoints
 │   ├── Dockerfile                         #    Multi-arch runner image (ARM64 + AMD64)
 │   ├── Dockerfile.autoscaler              #    Autoscaler daemon container
 │   ├── Dockerfile.devpi                   #    devpi pip/uv PyPI proxy image (no maintained multi-arch upstream)
 │   ├── provision-toolchain.sh             #    Unified toolchain script (shared by Docker & VM base images)
 │   └── start.sh                           #    Runner entrypoint with proxy auto-detect
-├── tests/                                 # 🧪 Comprehensive Test Suite (90 Tests)
-│   ├── test_autoscaler.py                 #    Autoscaler, rate limiting, zombie healing & hybrid routing tests
-│   ├── test_drivers.py                    #    All driver lifecycle, base image & error branch tests
-│   ├── test_version.py                    #    Dynamic SemVer branch resolver tests
-│   └── test_shell_scripts.py              #    Shell script syntax & wizard tests
+├── spec/                                  # 📐 TypeSpec API contract + generated OpenAPI artifacts
 ├── website/                               # 🚀 Astro Static Website & Documentation
 │   ├── src/                               #    Astro components, pages (Hero + Docs + Versions) & styles
+│   ├── e2e/                               #    Playwright E2E tests (website + dashboard lifecycle flows)
 │   ├── public/                            #    Self-hosted fonts, versions.json, and SVG assets
 │   ├── astro.config.mjs                   #    Astro static SSG configuration
 │   └── package.json                       #    Website dependencies
@@ -241,7 +315,6 @@ job outright.
 │   └── versions/index.html                #    Compiled Release Version Archive Page
 ├── docker-compose.yml                     # 🚀 Orchestration (apt-cacher + Verdaccio + Athens + Docker Mirror + devpi + kellnr)
 ├── Makefile                               # 🛠️ Unified management commands
-├── pyproject.toml                         # ⚙️ Python project configuration (Pytest, Mypy, Mutmut)
 ├── .env.example                           # ⚙️ Configuration template
 ├── CONTRIBUTING.md                        # 🤝 Contributor guidelines & Git-Flow guide
 ├── LICENSE                                # 📄 MIT License
@@ -315,71 +388,46 @@ Full setup guide: [ACTIONS_BILLING_HOWTO.md](ACTIONS_BILLING_HOWTO.md)
 
 ## 🧪 Testing & Quality Suite
 
-`make check` is the single quality gate, run identically by CI and (for staged files) the
-pre-commit hook. It enforces: ruff lint + format, flake8, mypy on `src/` and `tests/`,
-docstring coverage (interrogate, currently ≥ 83%, rising to 100% in #58), pytest with **100%
-line coverage** and every warning treated as an error, plus `bash -n` and shellcheck on every
-maintained shell script. Unit tests are offline and hermetic: `tests/conftest.py` fails any test
-that reaches real `docker`/`orbctl`/`multipass`/`wsl` or the network.
+`make check` is the single quality gate, run identically by CI and the pre-push hook. It runs
+`go vet` + `go test -race -cover`, the TypeSpec compile/type generation, the dashboard typecheck and
+build, and `bash -n` + shellcheck on every maintained shell script.
 
 | Command | Description |
 |---|---|
-| `make dev-setup` | Create `.venv-dev` with the pinned tooling from `requirements-dev.txt` |
 | `make check` | Every quality gate above (what CI runs) |
-| `make test` | Just the pytest suite (with the coverage gate) |
-| `make test-suite` | The Python gates inside a clean `python:3.11-slim` container |
-| `make mutation-test` | Fast differential mutation testing locally on changed files only (`scripts/mutation_changed.py`) |
-| `make mutation-report` | Export mutmut stats and generate weekly mutation trend dashboard artifacts |
+| `make test` | Go unit tests only |
+| `make lint` | `go vet`, website Oxlint and shellcheck |
+| `make fmt` / `make fmt-check` | Format / verify formatting (Go + website) |
+| `make e2e` | Playwright end-to-end tests for website + dashboard lifecycle/retry/cleanup flows |
+| `runzero doctor` | Check the host: Docker, OrbStack, GitHub token, cache directory and proxies |
+| `runzero parity` | Check the autoscaler's scheduling decisions (backend, arch, sizing) against baseline scenarios |
 
-The suite is layered:
-
-- **White-box unit tests** (most of `tests/`) — mock every `subprocess`/HTTP call at the call site.
-- **Blackbox process-boundary tests** (`tests/test_blackbox_*.py`) — real HTTP client against a
-  real dashboard/VM-bridge server bound to a real socket, plus a real `make` subprocess
-  invocation — no real Docker/VM/GitHub infrastructure required.
-- **True end-to-end tests** (`tests/test_e2e_docker.py`) — a real, unmocked Docker container
-  lifecycle. See [`E2E_TESTING.md`](E2E_TESTING.md) for exactly what's automated in CI (Docker)
-  versus what requires a human running a manual runbook locally (OrbStack VM, WSL2, Multipass).
-- **Mutation testing** (`make mutation-test`) — proves the test suite actually fails when `src/`
-  logic breaks, not just that it executes the line. See [`MUTATION_TESTING.md`](MUTATION_TESTING.md)
-  for how it's configured and wired into CI.
-- **Mutation reporting** (`make mutation-report`) — exports machine-readable totals and writes a
-  rolling weekly trend dashboard to `reports/mutation/latest.md`.
+See [`E2E_TESTING.md`](E2E_TESTING.md) for what is automated in CI versus what requires a human
+running a manual runbook locally (OrbStack VM, WSL2, Multipass).
 
 ---
 
 ## 📋 Makefile Commands
 
+The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `website`, `shell`,
+`cache`, `stack`, `vm`). Run `make help` for the full, grouped list. Highlights:
+
 | Command | Description |
 |---|---|
-| `make start` (or `make run`, `make up`) | Launch autoscaler, apt-cacher, Verdaccio, Athens, and Docker mirror |
-| `make stop` (or `make down`) | Gracefully stop the autoscaler, proxies, and active runners |
-| `make status` (or `make ps`) | Display running autoscaler, proxies & active ephemeral runners |
-| `make check` | Run every quality gate (ruff, flake8, mypy, interrogate, pytest 100% coverage, shellcheck) |
-| `make test` | Run the pytest suite with the coverage gate |
-| `make test-suite` | Run the Python gates inside a clean `python:3.11-slim` container |
-| `make install-hooks` | Install RunZero pre-commit and pre-push quality guards into `.git/hooks/` |
-| `make pre-commit` | Run the pre-commit quality guard manually with auto-fixes |
-| `make pre-push` | Run the pre-push quality guard manually |
-| `make lint` | Run Flake8 linter and Mypy static type checker |
-| `make lint-fix` | Auto-fix Python code formatting and strip trailing whitespace |
-| `make mutation-test` | Run differential mutation testing locally on changed files only |
-| `make mutation-test-all` | Run mutation testing across all configured paths |
-| `make mutation-report` | Generate mutation trend dashboard and export stats artifacts |
-| `make build-vm-base` | Build golden OrbStack VM base image for near-instant VM spins |
-| `make website-dev` | Start Astro documentation website development server |
-| `make website-build` | Build Astro static website and synchronize to `docs/` |
-| `make docs` | Preview the documentation website locally in your browser |
-| `make verdaccio-ui` | Open Verdaccio Web UI at `http://localhost:49501` |
-| `make apt-cacher-ui` | Open apt-cacher-ng statistics report at `http://localhost:49503/acng-report.html` |
-| `make logs` | Stream live autoscaler logs |
-| `make logs-all` | Stream live logs from all services (autoscaler + proxies) |
-| `make cache-smoke` | Validate proxy caches are reachable from host and runner network; prints Docker mirror status |
-| `make cache-size` | Display disk usage of package and tool caches |
-| `make clean-cache` | Clear all shared package/tool caches |
-| `make build` (or `make build-all`) | Build all images (`arm64` + `amd64` + autoscaler) |
-| `make clean` | Force-remove stopped containers and volumes |
+| `make install` | Bootstrap: install deps, build spec/UI/engine, install git hooks |
 | `make env` | Run interactive `.env` configuration wizard |
+| `make build` | Build the autoscaler and runner (`arm64` + `amd64`) images |
+| `make build-vm-base` | Build golden OrbStack VM base image for near-instant VM spins |
+| `make start` (or `make up`) | Launch autoscaler, VM bridge, dashboard and caching proxies |
+| `make stop` (or `make down`) | Stop the autoscaler, proxies and active runners |
+| `make status` (or `make ps`) | Show autoscaler, proxies and active ephemeral runners |
+| `make logs` / `make logs-all` | Stream autoscaler / all-service logs |
+| `make dashboard` | Open the dashboard at `http://localhost:49505` |
+| `make check` | Run every quality gate |
+| `make install-hooks` | Install pre-commit and pre-push guards into `.git/hooks/` |
+| `make website-dev` / `make website-build` | Astro docs dev server / build and sync to `docs/` |
+| `make cache-smoke` / `make cache-size` / `make info` | Validate proxies / cache disk usage / total disk usage |
+| `make clean-caches` / `make clean-all` | Clear all caches / full reset |
 | `make help` | Show all available Makefile commands |
 
 ---
@@ -392,19 +440,45 @@ The suite is layered:
 | `OWNER` | GitHub username to auto-discover all owned repos | *None* |
 | `REPOS` | Comma-separated list of target repos (`owner/repo`) | *None* |
 | `ORG` | Organization mode: runners register at org scope and serve queued jobs from the org's active repos | *None* |
-| `RUNNER_BACKEND` | Execution driver (`auto`, `docker`, `orbstack-vm`, `wsl2`, `multipass`) | `auto` |
+| `RUNNER_BACKEND` | Execution driver for every job: `auto` (containers, with `AUTO_ROUTE_VM` sending VM jobs to `VM_BACKEND`), `docker`, `orbstack-vm`, `wsl2` or `multipass` | `auto` |
 | `AUTO_ROUTE_VM` | Automatically route browser/systemd/e2e jobs to VMs | `true` |
 | `AUTO_DISCOVER_REPOS` | Automatically discover and monitor all user repos | `true` |
 | `ACTIVE_REPO_DAYS` | Only monitor repos pushed in the last N days | `60` |
 | `RUNNER_ARCH` | Runner architectures to spawn (`arm64`, `amd64`, or `both`) | `both` |
 | `PROXIES_ENABLED` | Enable apt-cacher, Verdaccio & Athens proxy registries for runners | `true` |
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
-| `MIN_RUNNERS` | Warm standby pool topped up after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos; capped by `MAX_RUNNERS`; exempt from idle reaping) | `0` |
+| `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
+| `MAX_RUNNERS_MACOS` | Maximum concurrent macOS VM runners (hard-capped at 2 per Apple Virtualization framework limit) | `2` |
+| `MAX_RUNNERS_WINDOWS` | Maximum concurrent Windows VM runners | `2` |
 | `POLL_INTERVAL` | Queue check interval in seconds | `10` |
 | `DISCOVERY_INTERVAL` | Auto-discovery refresh interval in seconds | `900` |
-| `RATE_LIMIT_REFRESH_INTERVAL` | GitHub API quota refresh interval in seconds | `60` |
+| `RATE_LIMIT_REFRESH_INTERVAL` | How often (seconds) to re-read the GitHub API quota from `/rate_limit`, which costs no quota; every API response also updates it | `60` |
 | `ACTIONS_BILLING_REFRESH_INTERVAL` | Actions minutes refresh interval in seconds | `300` |
+| `GITLAB_URL` | Base URL for GitLab API (supports self-hosted instances like `https://git.eckelmann.de`) | `https://gitlab.com` |
+| `GITLAB_TOKEN` | GitLab Personal / Group Access Token with `api` scope | *None* |
+| `GITLAB_GROUP` | GitLab group to discover and monitor runners and queued jobs | *None* |
+| `GITLAB_PROJECTS` | Comma-separated list of GitLab project paths to monitor | *None* |
+| `PROVIDERS_CONFIG` | Optional path to a multi-instance providers YAML file | *None* |
+| `GITHUB_TOKEN` | Fallback for `ACCESS_TOKEN` when that is unset | *None* |
+| `REPO` | Fallback for `REPOS` when that is unset | *None* |
+| `REPO_PRIORITY` | Comma-separated repos to serve first, in order | *None* |
+| `VM_TRIGGER_LABELS` | Job labels that route a job to a VM runner when `AUTO_ROUTE_VM` is on | `vm,browser,e2e,lighthouse,systemd,gui,unconfined,postgres,mysql,redis,db,database,integration,service,services,dind,chrome,orbstack,wsl,multipass` |
+| `NATIVE_ARCH_OVERRIDE` | On an ARM64 host, run AMD64 jobs as native ARM64 instead of emulating them (jobs with an emulation label still emulate): `off`, `all`, or comma-separated repos | `off` |
+| `RUNNER_CPUS` | CPUs per runner; `0` = an equal share of the host's CPUs (minus 1 reserved) per `MAX_RUNNERS`. Job labels such as `4cpu-8gb`, `small`, `medium`, `large`, `xlarge` override it | `0` |
+| `RUNNER_MEMORY` | Memory per runner, e.g. `8g` or `4096m`; empty = an equal share of host memory (minus 2 GiB reserved) per `MAX_RUNNERS`, or 4096 MiB when host memory is unknown (non-Linux). Job labels such as `4cpu-8gb` or `highmem` override it | *None* |
+| `RUNNER_SIZING` | `auto` limits each runner as above; `unlimited` drops the limits so every runner may claim every host core (job-label sizes still apply; Multipass then uses 2 CPU / 2 GiB). The startup log shows the sizing and warns when `MAX_RUNNERS` runners oversubscribe the host | `auto` |
+| `HOST_CACHE_DIR` | Host directory for persistent per-runner package caches (caching is off when empty) | *None* |
+| `CLEANUP_RUNNERS_ON_SHUTDOWN` | Stop and remove all runners when the daemon exits | `false` |
+| `RUNNER_BUSY_TIMEOUT_SECONDS` | Reap a runner GitHub has reported busy for longer than this (stuck job) | `7200` |
+| `DASHBOARD_ENABLED` | Serve the dashboard and control-plane API | `true` |
+| `DASHBOARD_HOST` | Dashboard listen address | `127.0.0.1` |
+| `DASHBOARD_PORT` | Dashboard listen port | `49505` |
+| `VM_BACKEND` | VM engine for VM-routed jobs: `auto` (OrbStack, or the engine `RUNNER_BACKEND` names), `orbstack`, `wsl2` or `multipass` | `auto` |
+| `MULTIPASS_IMAGE` | Ubuntu image Multipass launches per job | `24.04` |
+| `WSL_DISTRO_BASE` | WSL2 distro that runs jobs when no `WSL_BASE_TARBALL` is set (needs a `runner` user with passwordless sudo) | `Ubuntu-24.04` |
+| `WSL_BASE_TARBALL` | Root filesystem tarball imported as a fresh WSL2 distro per job (recommended; distros are unregistered after the job) | *None* |
+| `WSL_RUNNER_DIR` | Where per-job WSL2 distros are installed | `<state dir>/wsl` |
 
 ---
 

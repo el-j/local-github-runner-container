@@ -4,6 +4,74 @@
  */
 
 export interface paths {
+    "/api/actions/build-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Trigger asynchronous build for golden VMs, container runners, or both */
+        post: operations["Api_triggerImageBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/build-image/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancel currently in-flight image build job */
+        post: operations["Api_cancelImageBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/clean-cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Legacy cache clean action */
+        post: operations["Api_cleanCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/prune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Remove finished runners, retaining their log tails */
+        post: operations["Api_pruneRunners"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/actions/repo-priority": {
         parameters: {
             query?: never;
@@ -89,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Server-Sent Events real-time event stream (alias of /stream) */
+        get: operations["Api_streamEventsAlias"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fleet": {
         parameters: {
             query?: never;
@@ -98,6 +183,74 @@ export interface paths {
         };
         /** @description Get current fleet state, active runners, and queued workflow jobs */
         get: operations["Api_getFleet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Inspect infrastructure image readiness for VMs and runner containers */
+        get: operations["Api_getImages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/images/build/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Get active or specific image build progress */
+        get: operations["Api_getImageBuildProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Get in-memory daemon circular log lines */
+        get: operations["Api_getLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Get the log tail retained from a runner after its container/VM was removed */
+        get: operations["Api_getRunnerLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -118,6 +271,40 @@ export interface paths {
         put?: never;
         /** @description Mutate system settings dynamically at runtime without requiring restart */
         post: operations["Api_updateSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Get current system and autoscaler status (alias of getFleet) */
+        get: operations["Api_getStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Server-Sent Events real-time event stream */
+        get: operations["Api_streamEvents"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -157,6 +344,15 @@ export interface components {
             total_human: string;
             categories: components["schemas"]["CacheCategoryUsage"][];
         };
+        /** @description Legacy clean-cache request */
+        CleanCacheRequest: {
+            category?: string;
+        };
+        /** @description Legacy clean-cache response */
+        CleanCacheResponse: {
+            status: string;
+            cleared: string[];
+        };
         /** @description Generic error response */
         ErrorResponse: {
             error: string;
@@ -171,6 +367,13 @@ export interface components {
             /** Format: int32 */
             max_runners: number;
             /** Format: int32 */
+            max_runners_macos?: number;
+            /** Format: int32 */
+            max_runners_windows?: number;
+            platform_drivers?: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
             free_slots: number;
             repo_priority: string[];
             paused_repos: string[];
@@ -179,6 +382,84 @@ export interface components {
             /** Format: int32 */
             rate_limit_limit?: number;
             actions_billing?: components["schemas"]["ActionsBilling"];
+        };
+        /** @description One image a build covers */
+        ImageBuildItem: {
+            kind: ("container" | "vm") | string;
+            arch: ("arm64" | "amd64") | string;
+            /** @description Why it is built: missing or stale (startup check), or requested by hand */
+            reason: ("missing" | "stale" | "requested") | string;
+        };
+        /** @description Real-time progress of an in-flight image build */
+        ImageBuildProgress: {
+            build_id: string;
+            target: ("all" | "vm" | "container") | string;
+            arch: string;
+            status: ("idle" | "building" | "success" | "failed") | string;
+            /** Format: int32 */
+            progress_pct: number;
+            current_step: string;
+            started_at: string;
+            completed_at?: string;
+            error?: string;
+            log_lines?: string[];
+            /** @description Ordered images this build covers */
+            items?: components["schemas"]["ImageBuildItem"][];
+            /**
+             * Format: int32
+             * @description Index into items of the image being built (or the one that failed)
+             */
+            current_index: number;
+            /** @description Who started the build */
+            trigger?: ("startup" | "manual" | "auto") | string;
+        };
+        /** @description Request payload to trigger image builds */
+        ImageBuildRequest: {
+            target: ("all" | "vm" | "container") | string;
+            arch?: ("all" | "arm64" | "amd64") | string;
+            force?: boolean;
+            /** @description Explicit images to build; replaces the target/arch expansion when set */
+            items?: components["schemas"]["ImageBuildItem"][];
+            trigger?: ("startup" | "manual" | "auto") | string;
+        };
+        /** @description Overall status of all required infrastructure images */
+        ImagesStatusResponse: {
+            vm_images: components["schemas"]["InfrastructureImageStatus"][];
+            container_images: components["schemas"]["InfrastructureImageStatus"][];
+            all_ready: boolean;
+            active_build?: components["schemas"]["ImageBuildProgress"] | null;
+        };
+        /** @description Status of a golden base image or runner container */
+        InfrastructureImageStatus: {
+            id: string;
+            name: string;
+            kind: ("orbstack-vm" | "docker-container") | string;
+            arch: ("arm64" | "amd64") | string;
+            exists: boolean;
+            is_stale: boolean;
+            version?: string;
+            /** Format: int64 */
+            size_bytes?: number;
+            size_human?: string;
+            created_at?: string;
+            /** @description "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
+            status: ("ready" | "missing" | "stale" | "building" | "failed" | "unavailable") | string;
+        };
+        /** @description Log line entry */
+        LogEntry: {
+            timestamp: string;
+            message: string;
+        };
+        /** @description Logs response payload */
+        LogsResponse: {
+            logs: components["schemas"]["LogEntry"][];
+        };
+        /** @description Result of pruning finished runners */
+        PruneResponse: {
+            ok: boolean;
+            message: string;
+            /** Format: int32 */
+            pruned: number;
         };
         /** @description Information about a queued or running workflow job */
         QueuedJob: {
@@ -200,6 +481,20 @@ export interface components {
             /** Format: int32 */
             queue_position?: number | null;
             waiting_reason?: string;
+            run_url?: string;
+            runner_name?: string;
+            /** Format: int32 */
+            stages_done?: number;
+            /** Format: int32 */
+            stages_total?: number;
+            /** Format: int32 */
+            steps_completed?: number;
+            /** Format: int32 */
+            steps_total?: number;
+            current_step?: string;
+            /** Format: int32 */
+            progress_pct?: number;
+            steps?: components["schemas"]["StepInfo"][];
         };
         /** @description Update payload for repository priority ordering and pause states */
         RepoPriorityAction: {
@@ -213,6 +508,11 @@ export interface components {
             action: "start" | "stop" | "drain" | "pause" | "resume";
             repo?: string;
             arch?: string;
+            backend?: string;
+            /** Format: int32 */
+            cpus?: number;
+            /** Format: int32 */
+            memory_mb?: number;
         };
         /** @description Information about an ephemeral runner instance */
         RunnerInfo: {
@@ -223,6 +523,7 @@ export interface components {
             target_repo: string;
             target_arch: string;
             backend: string;
+            platform?: string;
             created_at?: string;
             /** Format: int64 */
             job_id?: number;
@@ -230,6 +531,38 @@ export interface components {
             run_id?: number;
             job_url?: string;
             run_url?: string;
+            job_name?: string;
+            workflow_name?: string;
+            /** Format: int32 */
+            stages_done?: number;
+            /** Format: int32 */
+            stages_total?: number;
+            /** Format: int32 */
+            steps_completed?: number;
+            /** Format: int32 */
+            steps_total?: number;
+            current_step?: string;
+            /** Format: int32 */
+            progress_pct?: number;
+            steps?: components["schemas"]["StepInfo"][];
+            provider?: ("github" | "gitlab") | string;
+            provider_instance?: string;
+            /** @enum {string} */
+            origin?: "local" | "cloud" | "external";
+            is_cloud?: boolean;
+            tags?: string[];
+        };
+        /** @description Retained log tail of a runner that has already been removed */
+        RunnerLogResponse: {
+            name: string;
+            log: string;
+        };
+        /** @description One step (stage) of a workflow job */
+        StepInfo: {
+            /** Format: int32 */
+            number: number;
+            name: string;
+            status: string;
         };
         /** @description Generic success response */
         SuccessResponse: {
@@ -254,6 +587,10 @@ export interface components {
             min_runners?: number;
             /** Format: int32 */
             max_runners?: number;
+            /** Format: int32 */
+            max_runners_macos?: number;
+            /** Format: int32 */
+            max_runners_windows?: number;
             /** Format: int32 */
             runner_cpus?: number;
             runner_memory?: string;
@@ -283,6 +620,130 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    Api_triggerImageBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageBuildRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageBuildProgress"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_cancelImageBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_cleanCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanCacheRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CleanCacheResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_pruneRunners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PruneResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     Api_updateRepoPriority: {
         parameters: {
             query?: never;
@@ -444,6 +905,26 @@ export interface operations {
             };
         };
     };
+    Api_streamEventsAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
     Api_getFleet: {
         parameters: {
             query?: never;
@@ -460,6 +941,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FleetState"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImagesStatusResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getImageBuildProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageBuildProgress"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getLogs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogsResponse"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getRunnerLog: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerLogResponse"];
                 };
             };
             /** @description An unexpected error response. */
@@ -531,6 +1132,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetState"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_streamEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };

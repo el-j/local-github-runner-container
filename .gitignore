@@ -18,6 +18,9 @@ reports/mutation/
 node_modules/
 .output
 dist
+!web/dist/
+web/dist/*
+!web/dist/.gitkeep
 website/dist-live/
 website/dist-archive/
 .astro
@@ -27,3 +30,9 @@ website/playwright-report/
 tsp-output/
 .pnpm-store/
 bin/
+*instances.json
+*repo_priority.json
+.runzero-state/
+
+# e2e harness dashboard build (website/playwright.config.js)
+test/e2e/.dist/

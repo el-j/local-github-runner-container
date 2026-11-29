@@ -1,191 +1,135 @@
 package config
 
 import (
-	"fmt"
 	"strings"
 )
 
-// Config holds the validated configuration for the RunZero daemon engine.
-type Config struct {
-	AccessToken                  string
-	Owner                        string
-	Org                          string
-	ReposConfig                  string
-	AutoDiscover                 bool
-	ActiveDays                   int
-	DiscoveryInterval            int
-	RunnerBackend                string
-	AutoRouteVM                  bool
-	RunnerArch                   string
-	ProxiesEnabled               bool
-	CacheEnabled                 bool
-	HostCacheDir                 string
-	MinRunners                   int
-	MaxRunners                   int
-	PollInterval                 int
-	RateLimitRefreshInterval     int
-	ActionsBillingRefreshInterval int
-	BusyTimeoutSeconds           int
-	CleanupOnShutdown            bool
-	NativeArchOverride           string
-	DashboardEnabled             bool
-	DashboardPort                int
-	DashboardHost                string
-	RepoPriority                 string
-}
-
 // LoadConfig parses and validates daemon settings from an EnvLookup source.
+// Settings are validated in a fixed order, so the first invalid one is reported.
 func LoadConfig(env EnvLookup) (*Config, error) {
 	if env == nil {
 		env = OSEnv{}
 	}
-
-	token, _ := env.Lookup("ACCESS_TOKEN")
-	if strings.TrimSpace(token) == "" {
-		token, _ = env.Lookup("GITHUB_TOKEN")
+	cfg := &Config{}
+	for _, load := range []func(EnvLookup, *Config) error{
+		loadGitHubSettings,
+		loadRunnerSettings,
+		loadIntervalSettings,
+		loadDashboardSettings,
+		loadVMSettings,
+	} {
+		if err := load(env, cfg); err != nil {
+			return nil, err
+		}
 	}
-	token = strings.TrimSpace(token)
+	loadProviderSettings(env, cfg)
+	return cfg, nil
+}
 
-	owner, _ := env.Lookup("OWNER")
-	org, _ := env.Lookup("ORG")
+// lookupTrimmed returns the trimmed value of key, or "" when unset.
+func lookupTrimmed(env EnvLookup, key string) string {
+	v, _ := env.Lookup(key)
+	return strings.TrimSpace(v)
+}
 
-	repos, _ := env.Lookup("REPOS")
-	if strings.TrimSpace(repos) == "" {
-		repos, _ = env.Lookup("REPO")
+// lookupFirst returns the first non-blank value among keys.
+func lookupFirst(env EnvLookup, keys ...string) string {
+	for _, k := range keys {
+		if v := lookupTrimmed(env, k); v != "" {
+			return v
+		}
 	}
+	return ""
+}
 
-	autoDiscover, err := parseBool(env, "AUTO_DISCOVER_REPOS", true)
+func loadGitHubSettings(env EnvLookup, cfg *Config) error {
+	cfg.AccessToken = lookupFirst(env, "ACCESS_TOKEN", "GITHUB_TOKEN")
+	cfg.Owner = lookupTrimmed(env, "OWNER")
+	cfg.Org = lookupTrimmed(env, "ORG")
+	cfg.ReposConfig = lookupFirst(env, "REPOS", "REPO")
+	cfg.RepoPriority = lookupTrimmed(env, "REPO_PRIORITY")
+
+	var err error
+	if cfg.AutoDiscover, err = parseBool(env, "AUTO_DISCOVER_REPOS", true); err != nil {
+		return err
+	}
+	if cfg.ActiveDays, err = parseInt(env, "ACTIVE_REPO_DAYS", 60, 1, nil); err != nil {
+		return err
+	}
+	cfg.DiscoveryInterval, err = parseInt(env, "DISCOVERY_INTERVAL", 900, 60, nil)
+	return err
+}
+
+func loadRunnerSettings(env EnvLookup, cfg *Config) error {
+	opts, err := loadRunnerOptions(env)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	cfg.RunnerBackend = opts.backend
+	cfg.AutoRouteVM = opts.autoRouteVM
+	cfg.VMTriggerLabels = opts.vmTriggerLabels
+	cfg.RunnerArch = opts.arch
+	cfg.ProxiesEnabled = opts.proxies
+	cfg.CacheEnabled = opts.cache
+	cfg.HostCacheDir = opts.hostCache
+	cfg.MinRunners = opts.minRunners
+	cfg.MaxRunners = opts.maxRunners
+	cfg.MaxRunnersMacOS = opts.maxRunnersMacOS
+	cfg.MaxRunnersWindows = opts.maxRunnersWindows
+	cfg.BusyTimeoutSeconds = opts.busyTimeout
+	cfg.CleanupOnShutdown = opts.cleanup
+	cfg.NativeArchOverride = opts.nativeArchOverride
+	cfg.RunnerCPUs = opts.runnerCPUs
+	cfg.RunnerMemory = opts.runnerMemory
+	cfg.RunnerSizing, err = parseChoice(env, "RUNNER_SIZING", "auto", map[string]bool{"auto": true, "unlimited": true})
+	return err
+}
 
-	activeDays, err := parseInt(env, "ACTIVE_REPO_DAYS", 60, 1, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	discoveryInterval, err := parseInt(env, "DISCOVERY_INTERVAL", 900, 60, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	backend, err := parseChoice(env, "RUNNER_BACKEND", "auto", validBackends)
-	if err != nil {
-		return nil, err
-	}
-
-	autoRouteVM, err := parseBool(env, "AUTO_ROUTE_VM", true)
-	if err != nil {
-		return nil, err
-	}
-
-	arch, err := parseArch(env, "RUNNER_ARCH", "both")
-	if err != nil {
-		return nil, err
-	}
-
-	proxies, err := parseBool(env, "PROXIES_ENABLED", true)
-	if err != nil {
-		return nil, err
-	}
-
-	cache, err := parseBool(env, "CACHE_ENABLED", true)
-	if err != nil {
-		return nil, err
-	}
-
-	hostCache, _ := env.Lookup("HOST_CACHE_DIR")
-	hostCache = strings.TrimSpace(hostCache)
-
-	minRunners, err := parseInt(env, "MIN_RUNNERS", 0, 0, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	maxRunners, err := parseInt(env, "MAX_RUNNERS", 4, 1, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if minRunners > maxRunners {
-		return nil, &ConfigError{Message: fmt.Sprintf("MIN_RUNNERS=%d cannot exceed MAX_RUNNERS=%d", minRunners, maxRunners)}
-	}
-
+func loadIntervalSettings(env EnvLookup, cfg *Config) error {
 	pollIntervalMax := 3600
-	pollInterval, err := parseInt(env, "POLL_INTERVAL", 10, 1, &pollIntervalMax)
-	if err != nil {
-		return nil, err
+	var err error
+	if cfg.PollInterval, err = parseInt(env, "POLL_INTERVAL", 10, 1, &pollIntervalMax); err != nil {
+		return err
 	}
-
-	rateLimitInterval, err := parseInt(env, "RATE_LIMIT_REFRESH_INTERVAL", 60, 10, nil)
-	if err != nil {
-		return nil, err
+	if cfg.RateLimitRefreshInterval, err = parseInt(env, "RATE_LIMIT_REFRESH_INTERVAL", 60, 10, nil); err != nil {
+		return err
 	}
+	cfg.ActionsBillingRefreshInterval, err = parseInt(env, "ACTIONS_BILLING_REFRESH_INTERVAL", 300, 30, nil)
+	return err
+}
 
-	billingInterval, err := parseInt(env, "ACTIONS_BILLING_REFRESH_INTERVAL", 300, 30, nil)
-	if err != nil {
-		return nil, err
+func loadDashboardSettings(env EnvLookup, cfg *Config) error {
+	var err error
+	if cfg.DashboardEnabled, err = parseBool(env, "DASHBOARD_ENABLED", true); err != nil {
+		return err
 	}
-
-	busyTimeout, err := parseInt(env, "RUNNER_BUSY_TIMEOUT_SECONDS", 7200, 60, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	cleanup, err := parseBool(env, "CLEANUP_RUNNERS_ON_SHUTDOWN", false)
-	if err != nil {
-		return nil, err
-	}
-
-	nativeArch, _ := env.Lookup("NATIVE_ARCH_OVERRIDE")
-	if strings.TrimSpace(nativeArch) == "" {
-		nativeArch = "off"
-	}
-	nativeArch = strings.ToLower(strings.TrimSpace(nativeArch))
-
-	dashEnabled, err := parseBool(env, "DASHBOARD_ENABLED", true)
-	if err != nil {
-		return nil, err
-	}
-
 	dashPortMax := 65535
-	dashPort, err := parseInt(env, "DASHBOARD_PORT", 49505, 0, &dashPortMax)
-	if err != nil {
-		return nil, err
+	if cfg.DashboardPort, err = parseInt(env, "DASHBOARD_PORT", 49505, 0, &dashPortMax); err != nil {
+		return err
 	}
-
-	dashHost, _ := env.Lookup("DASHBOARD_HOST")
-	if strings.TrimSpace(dashHost) == "" {
-		dashHost = "127.0.0.1"
+	cfg.DashboardHost = lookupTrimmed(env, "DASHBOARD_HOST")
+	if cfg.DashboardHost == "" {
+		cfg.DashboardHost = "127.0.0.1"
 	}
+	return nil
+}
 
-	repoPriority, _ := env.Lookup("REPO_PRIORITY")
+func loadProviderSettings(env EnvLookup, cfg *Config) {
+	cfg.GitLabURL = lookupTrimmed(env, "GITLAB_URL")
+	cfg.GitLabToken = lookupTrimmed(env, "GITLAB_TOKEN")
+	cfg.GitLabGroup = lookupTrimmed(env, "GITLAB_GROUP")
+	cfg.GitLabProjects = lookupTrimmed(env, "GITLAB_PROJECTS")
+	cfg.ProvidersConfigFile = lookupTrimmed(env, "PROVIDERS_CONFIG")
+}
 
-	return &Config{
-		AccessToken:                  token,
-		Owner:                        strings.TrimSpace(owner),
-		Org:                          strings.TrimSpace(org),
-		ReposConfig:                  strings.TrimSpace(repos),
-		AutoDiscover:                 autoDiscover,
-		ActiveDays:                   activeDays,
-		DiscoveryInterval:            discoveryInterval,
-		RunnerBackend:                backend,
-		AutoRouteVM:                  autoRouteVM,
-		RunnerArch:                   arch,
-		ProxiesEnabled:               proxies,
-		CacheEnabled:                 cache,
-		HostCacheDir:                 hostCache,
-		MinRunners:                   minRunners,
-		MaxRunners:                   maxRunners,
-		PollInterval:                 pollInterval,
-		RateLimitRefreshInterval:     rateLimitInterval,
-		ActionsBillingRefreshInterval: billingInterval,
-		BusyTimeoutSeconds:           busyTimeout,
-		CleanupOnShutdown:            cleanup,
-		NativeArchOverride:           nativeArch,
-		DashboardEnabled:             dashEnabled,
-		DashboardPort:                dashPort,
-		DashboardHost:                strings.TrimSpace(dashHost),
-		RepoPriority:                 strings.TrimSpace(repoPriority),
-	}, nil
+func loadVMSettings(env EnvLookup, cfg *Config) error {
+	var err error
+	if cfg.VMBackend, err = parseChoice(env, "VM_BACKEND", "auto", validBackends); err != nil {
+		return err
+	}
+	cfg.MultipassImage = lookupTrimmed(env, "MULTIPASS_IMAGE")
+	cfg.WSLDistroBase = lookupTrimmed(env, "WSL_DISTRO_BASE")
+	cfg.WSLBaseTarball = lookupTrimmed(env, "WSL_BASE_TARBALL")
+	cfg.WSLRunnerDir = lookupTrimmed(env, "WSL_RUNNER_DIR")
+	return nil
 }

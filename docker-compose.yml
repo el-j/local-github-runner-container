@@ -1,3 +1,5 @@
+name: run-zero
+
 networks:
   runner-network:
     name: runner-network
@@ -39,6 +41,10 @@ services:
       - OWNER=${OWNER:-}
       - REPOS=${REPOS:-${REPO:-}}
       - ORG=${ORG:-}
+      - GITLAB_URL=${GITLAB_URL:-}
+      - GITLAB_TOKEN=${GITLAB_TOKEN:-}
+      - GITLAB_GROUP=${GITLAB_GROUP:-}
+      - GITLAB_PROJECTS=${GITLAB_PROJECTS:-}
       - AUTO_DISCOVER_REPOS=${AUTO_DISCOVER_REPOS:-true}
       - RUNNER_ARCH=${RUNNER_ARCH:-both}
       - MIN_RUNNERS=${MIN_RUNNERS:-0}
@@ -56,7 +62,8 @@ services:
       - PROXIES_ENABLED=${PROXIES_ENABLED:-true}
       - RUNNER_BACKEND=${RUNNER_BACKEND:-auto}
       - AUTO_ROUTE_VM=${AUTO_ROUTE_VM:-true}
-      - VM_TRIGGER_LABELS=${VM_TRIGGER_LABELS:-vm,browser,e2e,lighthouse,systemd,gui,unconfined,postgres,mysql,redis,db,database,integration,service,services,dind}
+      - VM_BACKEND=${VM_BACKEND:-auto}
+      - VM_TRIGGER_LABELS=${VM_TRIGGER_LABELS:-vm,browser,e2e,lighthouse,systemd,gui,unconfined,postgres,mysql,redis,db,database,integration,service,services,dind,chrome,orbstack,wsl,multipass}
       - DOCKER_NETWORK=${DOCKER_NETWORK:-host}
       - HOST_CACHE_DIR=${HOST_CACHE_DIR:-}
       - RUNNER_LABELS=${RUNNER_LABELS:-}
@@ -65,6 +72,9 @@ services:
       - HOST_VM_BRIDGE_URL=${HOST_VM_BRIDGE_URL:-http://host.docker.internal:49504}
       - RUNZERO_BRIDGE_TOKEN=${RUNZERO_BRIDGE_TOKEN:-}
       - RUNZERO_ALLOWED_HOSTS=${RUNZERO_ALLOWED_HOSTS:-}
+      # Repo priority order and runner records. The container's working dir is
+      # recreated on every `make restart`, so they live on a named volume (#137).
+      - RUNZERO_STATE_DIR=/app/state
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # DockerDriver._resolve_build_context_dir() (src/drivers/docker_driver.py) needs the
@@ -76,6 +86,7 @@ services:
       # attempts in a row, backing off 900s each time), leaving amd64 Docker-routed jobs
       # stuck queued forever since the image could never be built.
       - ./docker:/workspace/docker:ro
+      - autoscaler-state:/app/state
       # cache_manager.py's init_cache_dirs() runs INSIDE this container and calls
       # os.makedirs()/os.chmod() on HOST_CACHE_DIR to prepare per-language cache
       # subdirectories, then hands their paths straight to `docker run -v host:container`
@@ -92,8 +103,8 @@ services:
       # that also resolve to the same real inode -- no translation needed anywhere else in
       # the codebase. Falls back to a harmless throwaway path when HOST_CACHE_DIR is unset
       # (e.g. CACHE_ENABLED=false), since Compose can't conditionally omit a volume line.
-      # Mount dashboard static web assets for live updates without container rebuilds
-      - ./src/dashboard/static:/app/dashboard/static:ro
+      # Mount modular TypeScript dashboard web assets for live updates without container rebuilds
+      - ./web/dist:/app/dist:ro
       - ${HOST_CACHE_DIR:-/tmp/runzero-cache-disabled}:${HOST_CACHE_DIR:-/tmp/runzero-cache-disabled}
 
 
@@ -146,6 +157,11 @@ services:
     environment:
       - ATHENS_DISK_STORAGE_ROOT=/var/lib/athens
       - ATHENS_STORAGE_TYPE=disk
+      # The image default is GOPROXY=direct, i.e. a `git fetch` from GitHub per cache miss.
+      # For multi-module monorepos (aws-sdk-go-v2) that takes minutes per module and stalls
+      # every CI job that waits on it. Fetch from the upstream proxy instead (~0.1s).
+      - ATHENS_GO_BINARY_ENV_VARS=GOPROXY=https://proxy.golang.org
+      - ATHENS_GOGET_WORKERS=20
     volumes:
       - athens-storage:/var/lib/athens
 
@@ -311,6 +327,7 @@ services:
       - runner-cache-tool:/opt/hostedtoolcache
 
 volumes:
+  autoscaler-state:
   apt-cacher-storage:
   verdaccio-storage:
   athens-storage:

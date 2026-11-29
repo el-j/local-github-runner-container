@@ -45,7 +45,7 @@ sudo apt-get install -y --no-install-recommends \
   ca-certificates curl wget rsync gnupg lsb-release jq git git-lfs tar unzip zip \
   bzip2 zstd xz-utils build-essential cmake pkg-config libssl-dev libffi-dev \
   libicu-dev libsqlite3-dev zlib1g-dev python3 python3-venv python3-dev python3-pip \
-  software-properties-common postgresql-client
+  software-properties-common postgresql-client libatomic1
 sudo git lfs install --system --skip-repo 2>/dev/null || true
 
 echo "==> Installing .NET SDK 8.0..."
@@ -76,17 +76,18 @@ if [ "$ARCH" = "amd64" ] && [ "$(dpkg --print-architecture)" = "amd64" ]; then
   sudo apt-get install -y --no-install-recommends google-chrome-stable || true
 fi
 
-# Node 20/22/24 via nvm, with yarn + pnpm on each
-echo "==> Installing Node 20/22/24 via nvm..."
+# Node 20/22/24/26 via nvm, with yarn + pnpm on each
+echo "==> Installing Node via nvm..."
 export NVM_DIR="$HOME/.nvm"
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
 # shellcheck disable=SC1091
 . "$NVM_DIR/nvm.sh"
-nvm install 20 && nvm install 22 && nvm install 24
-nvm alias default 20
+nvm install 20 && nvm install 22 && nvm install 24 && nvm install 26
+nvm alias default 26
 nvm use 20 && npm install -g yarn pnpm
 nvm use 22 && npm install -g yarn pnpm
 nvm use 24 && npm install -g yarn pnpm
+nvm use 26 && npm install -g yarn pnpm
 nvm use default
 
 # Playwright OS-level deps (xvfb, GTK, gstreamer, PulseAudio...) so the per-job

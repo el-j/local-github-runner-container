@@ -349,6 +349,10 @@ cleanup() {
   fi
 
   ./config.sh remove --unattended --token "${REMOVE_TOKEN}" 2>/dev/null || true
+
+  # No sweep of "containers created since this runner started": the Docker daemon
+  # is shared with every concurrent job, so that killed other jobs' buildx builders
+  # and services mid-run. Each job's own actions clean up what they create.
 }
 
 trap 'cleanup; exit 130' INT
