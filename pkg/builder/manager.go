@@ -63,14 +63,7 @@ func NewBuildManager(gb *GoldenBuilder, exec driver.CmdExecutor, logHook LogHook
 		}, exec)
 	}
 
-	candidates := []string{"docker", "/workspace/docker", "../docker"}
-	dockerDir := "docker"
-	for _, cand := range candidates {
-		if _, err := os.Stat(filepath.Join(cand, "Dockerfile")); err == nil {
-			dockerDir = cand
-			break
-		}
-	}
+	dockerDir := findDockerDir()
 
 	return &BuildManager{
 		history:      make(map[string]*ImageBuildProgress),
@@ -255,20 +248,19 @@ func buildTargets(target, arch string) []buildTarget {
 }
 
 func (m *BuildManager) buildContainerImage(ctx context.Context, arch string) error {
-	tag := fmt.Sprintf("local-github-runner:%s", arch)
-	platform := fmt.Sprintf("linux/%s", arch)
 	buildDir := m.dockerDir
 	if _, err := os.Stat(filepath.Join(buildDir, "Dockerfile")); err != nil {
-		for _, cand := range []string{"docker", "/workspace/docker", "../docker"} {
-			if _, err := os.Stat(filepath.Join(cand, "Dockerfile")); err == nil {
-				buildDir = cand
-				break
-			}
-		}
+		buildDir = findDockerDir()
 	}
-	m.appendLog(fmt.Sprintf("[BUILD:CONTAINER] Executing docker build -t %s --platform %s %s", tag, platform, buildDir))
+	hash, err := ContextHash(buildDir)
+	if err != nil {
+		m.appendLog(fmt.Sprintf("[BUILD:CONTAINER] ⚠ Could not hash build context %s (%v); image will not be labelled", buildDir, err))
+		hash = ""
+	}
+	args := containerBuildArgs(arch, buildDir, hash)
+	m.appendLog("[BUILD:CONTAINER] Executing docker " + strings.Join(args, " "))
 
-	cmd := exec.CommandContext(ctx, "docker", "build", "--platform", platform, "-t", tag, buildDir)
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	return m.streamCommandOutput(cmd, "[DOCKER]")
 }
 

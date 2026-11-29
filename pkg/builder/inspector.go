@@ -13,8 +13,9 @@ import (
 
 // ImageInspector inspects infrastructure readiness for VMs and runner containers.
 type ImageInspector struct {
-	gb   *GoldenBuilder
-	exec driver.CmdExecutor
+	gb        *GoldenBuilder
+	exec      driver.CmdExecutor
+	dockerDir string
 }
 
 // NewImageInspector creates a new inspector instance.
@@ -42,8 +43,9 @@ func NewImageInspector(gb *GoldenBuilder, exec driver.CmdExecutor) *ImageInspect
 		}, exec)
 	}
 	return &ImageInspector{
-		gb:   gb,
-		exec: exec,
+		gb:        gb,
+		exec:      exec,
+		dockerDir: findDockerDir(),
 	}
 }
 
@@ -188,13 +190,22 @@ func (ins *ImageInspector) inspectContainers(ctx context.Context) []Infrastructu
 		}
 	}
 
+	// An unknown context hash (build context not reachable) keeps today's
+	// behaviour: existing images count as fresh rather than stale on every boot.
+	wantHash, hashErr := ContextHash(ins.dockerDir)
+
 	results := make([]InfrastructureImageStatus, 0, len(arches))
 	for _, arch := range arches {
 		tag := "local-github-runner:" + arch
 		data, exists := found[tag]
 		status := "missing"
+		isStale := false
 		if exists {
 			status = string(StatusReady)
+			if hashErr == nil && ins.imageContextHash(ctx, tag) != wantHash {
+				isStale = true
+				status = string(StatusStale)
+			}
 		}
 
 		results = append(results, InfrastructureImageStatus{
@@ -203,13 +214,24 @@ func (ins *ImageInspector) inspectContainers(ctx context.Context) []Infrastructu
 			Kind:      "docker-container",
 			Arch:      arch,
 			Exists:    exists,
-			IsStale:   false,
+			IsStale:   isStale,
 			SizeHuman: data.sizeHuman,
 			CreatedAt: data.createdAt,
 			Status:    status,
 		})
 	}
 	return results
+}
+
+// imageContextHash returns the context-hash label of a local image ("" when
+// absent or on error).
+func (ins *ImageInspector) imageContextHash(ctx context.Context, tag string) string {
+	out, err := ins.exec.Run(ctx, "docker", "image", "inspect", "--format",
+		`{{ index .Config.Labels "`+ContextHashLabel+`" }}`, tag)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // bridgeStatusTimeout bounds the VM image status request to the host bridge.
