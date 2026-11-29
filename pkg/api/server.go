@@ -21,7 +21,16 @@ type Server struct {
 	cfg        *config.Config
 	state      *state.State
 	routes     []string
+	buildMgr   *builder.BuildManager
+	inspector  *builder.ImageInspector
 }
+
+// BuildManager returns the image build manager behind the dashboard's build
+// endpoints, so the daemon can share it with the scaler and startup check.
+func (s *Server) BuildManager() *builder.BuildManager { return s.buildMgr }
+
+// ImageInspector returns the inspector behind /api/images.
+func (s *Server) ImageInspector() *builder.ImageInspector { return s.inspector }
 
 // routeMux is an http.ServeMux that remembers every registered pattern.
 type routeMux struct {
@@ -129,6 +138,8 @@ func NewServerWithDeps(
 		cfg:        cfg,
 		state:      st,
 		routes:     mux.patterns,
+		buildMgr:   buildMgr,
+		inspector:  inspector,
 	}
 }
 

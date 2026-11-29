@@ -33,6 +33,14 @@ type Daemon struct {
 	settingsMgr   *settings.Manager
 	reaper        *reaper.Reaper
 	scaler        *Scaler
+	buildMgr      *builder.BuildManager
+	inspector     *builder.ImageInspector
+}
+
+// startupReconcile builds missing/stale runner images in the background once the
+// daemon is up (a package var so tests can observe it).
+var startupReconcile = func(ctx context.Context, m *builder.BuildManager, ins *builder.ImageInspector, runnerArch string) {
+	_, _ = m.ReconcileOnStartup(ctx, ins, runnerArch)
 }
 
 // NewDaemon initializes a new daemon instance.
@@ -57,7 +65,17 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	reaperInst := initReaper(cfg, runnerDriver, ghClient)
 	reaperInst.Logf = func(format string, args ...any) { st.AppendLog(fmt.Sprintf(format, args...)) }
 	scaler := NewScaler(cfg, st, runnerDriver, ghClient, pm, rec, poller, reaperInst)
-	scaler.SetImageBuilder(builder.NewBuildManager(nil, nil, st.AppendLog, nil))
+	// One build manager per process: builds started by the scaler, the startup
+	// check or the dashboard all show up in the dashboard and never overlap.
+	var buildMgr *builder.BuildManager
+	var inspector *builder.ImageInspector
+	if srv != nil {
+		buildMgr, inspector = srv.BuildManager(), srv.ImageInspector()
+	} else {
+		buildMgr = builder.NewBuildManager(nil, nil, st.AppendLog, nil)
+		inspector = builder.NewImageInspector(nil, nil)
+	}
+	scaler.SetImageBuilder(buildMgr)
 
 	providerMgr := provider.NewManager()
 	if cfg.ProvidersConfigFile != "" {
@@ -100,6 +118,8 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		settingsMgr:   initSettings(cfg),
 		reaper:        reaperInst,
 		scaler:        scaler,
+		buildMgr:      buildMgr,
+		inspector:     inspector,
 	}
 }
 
@@ -164,6 +184,9 @@ func (d *Daemon) Start() error {
 func (d *Daemon) Run(ctx context.Context) error {
 	if err := d.Start(); err != nil {
 		return err
+	}
+	if d.buildMgr != nil && d.inspector != nil {
+		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.RunnerArch)
 	}
 	if d.scaler != nil {
 		go d.scaler.Start(ctx)
