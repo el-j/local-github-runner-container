@@ -95,6 +95,7 @@ func TestRunDoctor_FailsOnHostCacheMissing(t *testing.T) {
 }
 
 func TestRunBuildVMBase_Paths(t *testing.T) {
+	t.Setenv("RUNNER_ARCH", "")
 	dir := t.TempDir()
 	t.Chdir(dir)
 	script := filepath.Join(dir, "prov.sh")
@@ -221,5 +222,44 @@ func TestBridgeVMSettings(t *testing.T) {
 	t.Setenv("VM_BACKEND", "hyperv")
 	if cfg := bridgeVMSettings(nil); cfg.MultipassImage != "" || cfg.VMBackend != "" {
 		t.Fatalf("invalid configuration must fall back to driver defaults, got %+v", cfg)
+	}
+}
+
+// The launchd bridge reads golden-VM stamps from RUNZERO_STATE_DIR
+// (~/.runzero-state); build-vm-base must write them there too, or the dashboard
+// reports freshly built VMs as stale.
+func TestRunBuildVMBase_HonorsStateDir(t *testing.T) {
+	t.Setenv("RUNNER_ARCH", "")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	script := filepath.Join(dir, "prov.sh")
+	_ = os.WriteFile(script, []byte("echo hi"), 0o644)
+	t.Setenv("PROVISION_SCRIPT", script)
+	stateDir := filepath.Join(t.TempDir(), "bridge-state")
+	t.Setenv("RUNZERO_STATE_DIR", stateDir)
+
+	old := goldenExec
+	defer func() { goldenExec = old }()
+	built := false
+	goldenExec = &fakeExec{fn: func(name string, args ...string) ([]byte, error) {
+		if name == "orbctl" && len(args) > 0 && args[0] == "list" {
+			if built {
+				return []byte(`[{"name":"runzero-vm-base-arm64","state":"stopped"}]`), nil
+			}
+			return []byte(`[]`), nil
+		}
+		built = true
+		return []byte("ok"), nil
+	}}
+
+	var o, e bytes.Buffer
+	if code := runBuildVMBase([]string{"-arch", "arm64"}, &o, &e); code != 0 {
+		t.Fatalf("build: %d %s", code, e.String())
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "runzero-vm-base-arm64.runner-version")); err != nil {
+		t.Errorf("stamp not written to RUNZERO_STATE_DIR: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".runzero-state", "runzero-vm-base-arm64.runner-version")); err == nil {
+		t.Error("stamp must not be written to ./.runzero-state when RUNZERO_STATE_DIR is set")
 	}
 }

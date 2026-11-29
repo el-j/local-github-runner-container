@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   order: [] as string[],
+  onDetails: (() => {}) as () => void,
 }));
 const track = (name: string) => vi.fn(() => void m.order.push(name));
 
@@ -28,6 +29,17 @@ vi.mock("./components/BuildImagesModal", () => ({
     constructor() {
       m.order.push("modal");
     }
+    open() {
+      m.order.push("modal-open");
+    }
+  },
+}));
+vi.mock("./components/BuildBanner", () => ({
+  BuildBanner: class {
+    constructor(onDetails: () => void) {
+      m.order.push("banner");
+      m.onDetails = onDetails;
+    }
   },
 }));
 vi.mock("./styles/theme.css", () => ({}));
@@ -51,8 +63,11 @@ describe("startApp", () => {
       "cache",
       "logs",
       "modal",
+      "banner",
       "streams",
     ]);
+    m.onDetails();
+    expect(m.order.at(-1)).toBe("modal-open");
     const { setConnectionStatus } = await import("./ui");
     const { setViewMode, setActiveTab } = await import("./view");
     const { state } = await import("./state");

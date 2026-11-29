@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,6 +39,8 @@ type BuildManager struct {
 	logHook      LogHook
 	progressHook ProgressHook
 	dockerDir    string
+	// runItem builds one item; nil means the real container/VM builders.
+	runItem func(ctx context.Context, it ImageBuildItem) error
 }
 
 // NewBuildManager creates a new asynchronous build coordinator.
@@ -63,14 +66,7 @@ func NewBuildManager(gb *GoldenBuilder, exec driver.CmdExecutor, logHook LogHook
 		}, exec)
 	}
 
-	candidates := []string{"docker", "/workspace/docker", "../docker"}
-	dockerDir := "docker"
-	for _, cand := range candidates {
-		if _, err := os.Stat(filepath.Join(cand, "Dockerfile")); err == nil {
-			dockerDir = cand
-			break
-		}
-	}
+	dockerDir := findDockerDir()
 
 	return &BuildManager{
 		history:      make(map[string]*ImageBuildProgress),
@@ -109,13 +105,37 @@ func (m *BuildManager) GetBuildByID(id string) (*ImageBuildProgress, bool) {
 	return &cp, true
 }
 
+// errCancelledByOperator is the Error of a build cancelled via CancelBuild.
+const errCancelledByOperator = "Build cancelled by operator"
+
+// ErrBuildInProgress is returned while another build runs. Its text, with the
+// running build's id, is also what the bridge's 409 body carries.
+var ErrBuildInProgress = errors.New("a build is already in progress")
+
+// ErrInvalidBuildRequest marks a build request with unknown kinds or arches.
+var ErrInvalidBuildRequest = errors.New("invalid build request")
+
+// validateItems rejects items that are not a known kind/arch: they end up as
+// orbctl/docker arguments.
+func validateItems(items []ImageBuildItem) error {
+	for _, it := range items {
+		if (it.Kind != "container" && it.Kind != "vm") || (it.Arch != "arm64" && it.Arch != "amd64") {
+			return fmt.Errorf("%w: unsupported item kind=%q arch=%q", ErrInvalidBuildRequest, it.Kind, it.Arch)
+		}
+	}
+	return nil
+}
+
 // TriggerBuild launches an asynchronous image build.
 func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) (*ImageBuildProgress, error) {
+	if err := validateItems(req.Items); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.activeBuild != nil && m.activeBuild.Status == string(StatusBuilding) {
-		return nil, fmt.Errorf("a build is already in progress (id: %s)", m.activeBuild.BuildID)
+		return nil, fmt.Errorf("%w (id: %s)", ErrBuildInProgress, m.activeBuild.BuildID)
 	}
 
 	target := req.Target
@@ -125,6 +145,15 @@ func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) 
 	arch := req.Arch
 	if arch == "" {
 		arch = "all"
+	}
+
+	items := req.Items
+	if len(items) == 0 {
+		items = itemsFor(target, arch)
+	}
+	trigger := req.Trigger
+	if trigger == "" {
+		trigger = "manual"
 	}
 
 	buildID := fmt.Sprintf("build-%d", time.Now().Unix())
@@ -139,6 +168,8 @@ func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) 
 		CurrentStep: "Queued image build...",
 		StartedAt:   now,
 		LogLines:    make([]string, 0),
+		Items:       items,
+		Trigger:     trigger,
 	}
 
 	m.activeBuild = progress
@@ -168,7 +199,7 @@ func (m *BuildManager) CancelBuild() error {
 	}
 
 	m.activeBuild.Status = string(StatusFailed)
-	m.activeBuild.Error = "Build cancelled by operator"
+	m.activeBuild.Error = errCancelledByOperator
 	m.activeBuild.CompletedAt = time.Now().UTC().Format(time.RFC3339)
 	m.appendLogLocked("[BUILD] ⚠ Build cancelled by operator.")
 
@@ -178,35 +209,47 @@ func (m *BuildManager) CancelBuild() error {
 	return nil
 }
 
-func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, req ImageBuildRequest) {
+func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, _ ImageBuildRequest) {
 	defer m.finishBuild(progress)
 
-	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s)", progress.BuildID, progress.Target, progress.Arch))
+	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
 
-	targets := buildTargets(progress.Target, progress.Arch)
-	totalSteps := len(targets)
-	for i, t := range targets {
+	items := progress.Items
+	if len(items) == 0 {
+		items = itemsFor(progress.Target, progress.Arch)
+		m.mu.Lock()
+		progress.Items = items
+		m.mu.Unlock()
+	}
+	total := len(items)
+	for i, it := range items {
 		if ctx.Err() != nil {
 			m.failBuild(progress, "Build cancelled")
 			return
 		}
 
-		pct := int(float64(i) / float64(totalSteps) * 100)
-		stepMsg := fmt.Sprintf("[%d/%d] Building %s image for %s...", i+1, totalSteps, t.kind, t.arch)
-		m.updateStep(progress, stepMsg, pct)
+		m.mu.Lock()
+		progress.CurrentIndex = i
+		m.mu.Unlock()
+		pct := int(float64(i) / float64(total) * 100)
+		m.updateStep(progress, fmt.Sprintf("[%d/%d] Building %s image for %s...", i+1, total, it.Kind, it.Arch), pct)
 
-		var err error
-		if t.kind == "container" {
-			err = m.buildContainerImage(ctx, t.arch)
-		} else {
-			err = m.buildVMImage(ctx, t.arch)
-		}
-
-		if err != nil {
-			m.failBuild(progress, fmt.Sprintf("Failed building %s (%s): %v", t.kind, t.arch, err))
+		if err := m.buildItem(ctx, it); err != nil {
+			m.failBuild(progress, fmt.Sprintf("Failed building %s (%s): %v", it.Kind, it.Arch, err))
 			return
 		}
 	}
+}
+
+// buildItem builds one image with the real builders unless runItem overrides it.
+func (m *BuildManager) buildItem(ctx context.Context, it ImageBuildItem) error {
+	if m.runItem != nil {
+		return m.runItem(ctx, it)
+	}
+	if it.Kind == "container" {
+		return m.buildContainerImage(ctx, it.Arch)
+	}
+	return m.buildVMImage(ctx, it.Arch)
 }
 
 // finishBuild marks a build that is still running as ready, clears the cancel
@@ -225,6 +268,15 @@ func (m *BuildManager) finishBuild(progress *ImageBuildProgress) {
 	if m.progressHook != nil {
 		m.progressHook(*progress)
 	}
+}
+
+// itemsFor expands a target/arch request into build items (reason "requested").
+func itemsFor(target, arch string) []ImageBuildItem {
+	var items []ImageBuildItem
+	for _, t := range buildTargets(target, arch) {
+		items = append(items, ImageBuildItem{Kind: t.kind, Arch: t.arch, Reason: "requested"})
+	}
+	return items
 }
 
 type buildTarget struct {
@@ -255,20 +307,19 @@ func buildTargets(target, arch string) []buildTarget {
 }
 
 func (m *BuildManager) buildContainerImage(ctx context.Context, arch string) error {
-	tag := fmt.Sprintf("local-github-runner:%s", arch)
-	platform := fmt.Sprintf("linux/%s", arch)
 	buildDir := m.dockerDir
 	if _, err := os.Stat(filepath.Join(buildDir, "Dockerfile")); err != nil {
-		for _, cand := range []string{"docker", "/workspace/docker", "../docker"} {
-			if _, err := os.Stat(filepath.Join(cand, "Dockerfile")); err == nil {
-				buildDir = cand
-				break
-			}
-		}
+		buildDir = findDockerDir()
 	}
-	m.appendLog(fmt.Sprintf("[BUILD:CONTAINER] Executing docker build -t %s --platform %s %s", tag, platform, buildDir))
+	hash, err := ContextHash(buildDir)
+	if err != nil {
+		m.appendLog(fmt.Sprintf("[BUILD:CONTAINER] ⚠ Could not hash build context %s (%v); image will not be labelled", buildDir, err))
+		hash = ""
+	}
+	args := containerBuildArgs(arch, buildDir, hash)
+	m.appendLog("[BUILD:CONTAINER] Executing docker " + strings.Join(args, " "))
 
-	cmd := exec.CommandContext(ctx, "docker", "build", "--platform", platform, "-t", tag, buildDir)
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	return m.streamCommandOutput(cmd, "[DOCKER]")
 }
 
@@ -337,6 +388,22 @@ func (m *BuildManager) buildVMImageViaBridge(ctx context.Context, bridgeURL, arc
 	}
 }
 
+// parseInProgressID extracts the build id from TriggerBuild's "already in
+// progress (id: X)" error, as returned by any bridge version.
+func parseInProgressID(msg string) string {
+	const marker = "already in progress (id: "
+	i := strings.Index(msg, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := msg[i+len(marker):]
+	j := strings.Index(rest, ")")
+	if j < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:j])
+}
+
 // startBridgeBuild asks the host bridge to build the VM image for arch and
 // returns the bridge's build ID.
 func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arch string) (string, error) {
@@ -364,6 +431,12 @@ func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arc
 		var errResp map[string]string
 		_ = json.NewDecoder(resp.Body).Decode(&errResp)
 		if msg, ok := errResp["error"]; ok {
+			// The bridge outlives autoscaler restarts: if it is still building
+			// (e.g. the VM build this autoscaler started before a restart), follow
+			// that build instead of failing.
+			if id := parseInProgressID(msg); resp.StatusCode == http.StatusConflict && id != "" {
+				return id, nil
+			}
 			return "", fmt.Errorf("bridge build error: %s", msg)
 		}
 		return "", fmt.Errorf("bridge returned HTTP %d", resp.StatusCode)
@@ -473,6 +546,11 @@ func (m *BuildManager) updateStep(p *ImageBuildProgress, step string, pct int) {
 
 func (m *BuildManager) failBuild(p *ImageBuildProgress, errText string) {
 	m.mu.Lock()
+	if p.Error == errCancelledByOperator {
+		// The operator's cancel stays the reason; the item's ctx error is noise.
+		m.mu.Unlock()
+		return
+	}
 	p.Status = string(StatusFailed)
 	p.Error = errText
 	p.CompletedAt = time.Now().UTC().Format(time.RFC3339)

@@ -25,7 +25,7 @@ bridge-logs: ## Stream live logs from the host VM bridge
 .PHONY: build-vm-base
 build-vm-base: build-go ## Build the golden OrbStack VM base image (slow; rerun after editing docker/provision-toolchain.sh)
 	@echo "$(CYAN)Building golden OrbStack VM base image(s)...$(RESET)"
-	@./bin/runzero build-vm-base
+	@RUNZERO_STATE_DIR="$$(./scripts/bridge_supervisor.sh state-dir)" ./bin/runzero build-vm-base
 	@echo "$(GREEN)Golden VM base image(s) ready. Ephemeral VM-routed jobs will now clone instantly.$(RESET)"
 
 .PHONY: build-macos-base

@@ -127,7 +127,7 @@ func (s *Scaler) noteSpawnFailure(ctx context.Context, key, arch string, err err
 		if active := s.imageBuilder.GetActiveBuild(); active != nil && active.Status == string(builder.StatusBuilding) {
 			return // the rebuild we (or the dashboard) started is still running
 		}
-		if _, berr := s.imageBuilder.TriggerBuild(ctx, builder.ImageBuildRequest{Target: "container", Arch: arch}); berr != nil {
+		if _, berr := s.imageBuilder.TriggerBuild(ctx, builder.ImageBuildRequest{Target: "container", Arch: arch, Trigger: "auto"}); berr != nil {
 			s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Could not start rebuild of missing runner image (%s): %v", arch, berr))
 		} else {
 			s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🔨 Runner image for %s is missing; rebuilding it", arch))

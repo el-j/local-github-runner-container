@@ -217,15 +217,18 @@ func TestInspect_FetchVMsFromBridge(t *testing.T) {
 
 	t.Setenv("RUNZERO_BRIDGE_TOKEN", "tok")
 	t.Setenv("HOST_VM_BRIDGE_URL", srv.URL+"/")
-	vms := ins.inspectVMs(ctx)
+	vms, known := ins.inspectVMs(ctx)
+	if !known {
+		t.Error("expected known=true for bridge data")
+	}
 	if len(vms) != 1 || vms[0].ID != "remote" || gotAuth.Load() != "Bearer tok" {
 		t.Errorf("bridge result %+v auth=%v", vms, gotAuth.Load())
 	}
 
 	for _, m := range []int32{1, 2, 3} {
 		mode.Store(m)
-		if vms := ins.inspectVMs(ctx); len(vms) != 2 || vms[0].Status != "missing" {
-			t.Errorf("mode %d: expected local fallback, got %+v", m, vms)
+		if vms, known := ins.inspectVMs(ctx); known || len(vms) != 2 || vms[0].Status != string(StatusUnavailable) {
+			t.Errorf("mode %d: expected unavailable fallback, got known=%v %+v", m, known, vms)
 		}
 	}
 
@@ -239,7 +242,7 @@ func TestInspect_FetchVMsFromBridge(t *testing.T) {
 		t.Error("expected nil for connection error")
 	}
 	t.Setenv("HOST_VM_BRIDGE_URL", "none")
-	if vms := ins.inspectVMs(ctx); len(vms) != 2 {
+	if vms, _ := ins.inspectVMs(ctx); len(vms) != 2 || vms[0].Status != string(StatusUnavailable) {
 		t.Errorf("got %+v", vms)
 	}
 }

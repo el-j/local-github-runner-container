@@ -136,7 +136,11 @@ export class BuildImagesModal {
   private renderStatus(data: ImagesStatusResponse): void {
     if (!this.statusGrid) return;
 
-    const allImages = [...(data.vm_images || []), ...(data.container_images || [])];
+    // Unavailable images (golden VMs without OrbStack) can't exist on this host,
+    // so they are not counted towards readiness.
+    const allImages = [...(data.vm_images || []), ...(data.container_images || [])].filter(
+      (img) => img.status !== "unavailable",
+    );
     const readyCount = allImages.filter((img) => img.status === "ready").length;
     const totalCount = allImages.length;
 
@@ -187,6 +191,16 @@ export class BuildImagesModal {
 
     const statusBadgeClass =
       img.status === "ready" ? "tag-emerald" : img.status === "stale" ? "tag-amber" : "tag-crimson";
+
+    if (img.status === "unavailable") {
+      return `
+      <div class="glass-panel" style="padding: 12px 14px; border-left: 3px solid var(--border-subtle); opacity: 0.7;">
+        <span class="font-mono" style="font-weight: 600; font-size: 13px;">${img.name}</span>
+        <div class="font-mono" style="font-size: 11px; margin-top: 4px;">${
+          isVm ? "Not available — OrbStack or the host bridge is not reachable" : "Not available — Docker is not reachable"
+        }</div>
+      </div>`;
+    }
 
     const subtitle = isVm
       ? `OrbStack Linux VM • ${img.version ? `Runner v${img.version}` : "Ubuntu Noble base"}`

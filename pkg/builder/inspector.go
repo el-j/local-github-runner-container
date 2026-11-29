@@ -13,8 +13,9 @@ import (
 
 // ImageInspector inspects infrastructure readiness for VMs and runner containers.
 type ImageInspector struct {
-	gb   *GoldenBuilder
-	exec driver.CmdExecutor
+	gb        *GoldenBuilder
+	exec      driver.CmdExecutor
+	dockerDir string
 }
 
 // NewImageInspector creates a new inspector instance.
@@ -42,8 +43,9 @@ func NewImageInspector(gb *GoldenBuilder, exec driver.CmdExecutor) *ImageInspect
 		}, exec)
 	}
 	return &ImageInspector{
-		gb:   gb,
-		exec: exec,
+		gb:        gb,
+		exec:      exec,
+		dockerDir: findDockerDir(),
 	}
 }
 
@@ -51,7 +53,7 @@ func NewImageInspector(gb *GoldenBuilder, exec driver.CmdExecutor) *ImageInspect
 func allImagesReady(groups ...[]InfrastructureImageStatus) bool {
 	for _, group := range groups {
 		for _, img := range group {
-			if img.Status != string(StatusReady) {
+			if img.Status != string(StatusReady) && img.Status != string(StatusUnavailable) {
 				return false
 			}
 		}
@@ -61,33 +63,38 @@ func allImagesReady(groups ...[]InfrastructureImageStatus) bool {
 
 // Inspect collects readiness information for both VM bases and Docker runner containers.
 func (ins *ImageInspector) Inspect(ctx context.Context) ImagesStatusResponse {
-	vmImages := ins.inspectVMs(ctx)
-	containerImages := ins.inspectContainers(ctx)
+	resp, _ := ins.InspectWithVMKnown(ctx)
+	return resp
+}
 
-	allReady := allImagesReady(vmImages, containerImages)
+// InspectWithVMKnown is Inspect plus whether the VM status came from a real
+// source (local orbctl or the host bridge). When it is false the VMs are
+// reported as unavailable: OrbStack is absent or the bridge is unreachable.
+func (ins *ImageInspector) InspectWithVMKnown(ctx context.Context) (ImagesStatusResponse, bool) {
+	vmImages, known := ins.inspectVMs(ctx)
+	containerImages := ins.inspectContainers(ctx)
 
 	return ImagesStatusResponse{
 		VMImages:        vmImages,
 		ContainerImages: containerImages,
-		AllReady:        allReady,
-	}
+		AllReady:        allImagesReady(vmImages, containerImages),
+	}, known
 }
 
-func (ins *ImageInspector) inspectVMs(ctx context.Context) []InfrastructureImageStatus {
+func (ins *ImageInspector) inspectVMs(ctx context.Context) ([]InfrastructureImageStatus, bool) {
 	arches := []string{"arm64", "amd64"}
 	vms, err := ins.gb.ListVMs(ctx)
 	if err != nil {
 		if bridgeURL := os.Getenv("HOST_VM_BRIDGE_URL"); bridgeURL != "" && bridgeURL != "none" {
 			if bridgeVMs := ins.fetchVMsFromBridge(ctx, bridgeURL); len(bridgeVMs) > 0 {
-				return bridgeVMs
+				return bridgeVMs, !allUnavailable(bridgeVMs)
 			}
 		}
+		return unavailableVMs(ins.gb, arches), false
 	}
 	vmSet := make(map[string]bool)
-	if err == nil {
-		for _, v := range vms {
-			vmSet[v] = true
-		}
+	for _, v := range vms {
+		vmSet[v] = true
 	}
 
 	results := make([]InfrastructureImageStatus, 0, len(arches))
@@ -121,12 +128,50 @@ func (ins *ImageInspector) inspectVMs(ctx context.Context) []InfrastructureImage
 			Status:  status,
 		})
 	}
+	return results, true
+}
+
+// unavailableVMs reports every golden VM as unavailable on this host.
+func unavailableVMs(gb *GoldenBuilder, arches []string) []InfrastructureImageStatus {
+	results := make([]InfrastructureImageStatus, 0, len(arches))
+	for _, arch := range arches {
+		name := gb.BaseImageName(arch)
+		results = append(results, InfrastructureImageStatus{
+			ID:     name,
+			Name:   name,
+			Kind:   "orbstack-vm",
+			Arch:   arch,
+			Status: string(StatusUnavailable),
+		})
+	}
 	return results
+}
+
+// allUnavailable reports whether every image is unavailable (a bridge on a host
+// without OrbStack).
+func allUnavailable(imgs []InfrastructureImageStatus) bool {
+	for _, img := range imgs {
+		if img.Status != string(StatusUnavailable) {
+			return false
+		}
+	}
+	return true
 }
 
 func (ins *ImageInspector) inspectContainers(ctx context.Context) []InfrastructureImageStatus {
 	arches := []string{"arm64", "amd64"}
 	out, err := ins.exec.Run(ctx, "docker", "images", "--format", "{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}|{{.CreatedAt}}")
+	if err != nil {
+		// Docker unreachable: the images' state is unknown, not "missing".
+		results := make([]InfrastructureImageStatus, 0, len(arches))
+		for _, arch := range arches {
+			tag := "local-github-runner:" + arch
+			results = append(results, InfrastructureImageStatus{
+				ID: tag, Name: tag, Kind: "docker-container", Arch: arch, Status: string(StatusUnavailable),
+			})
+		}
+		return results
+	}
 	found := make(map[string]struct {
 		id        string
 		sizeHuman string
@@ -156,13 +201,22 @@ func (ins *ImageInspector) inspectContainers(ctx context.Context) []Infrastructu
 		}
 	}
 
+	// An unknown context hash (build context not reachable) keeps today's
+	// behaviour: existing images count as fresh rather than stale on every boot.
+	wantHash, hashErr := ContextHash(ins.dockerDir)
+
 	results := make([]InfrastructureImageStatus, 0, len(arches))
 	for _, arch := range arches {
 		tag := "local-github-runner:" + arch
 		data, exists := found[tag]
 		status := "missing"
+		isStale := false
 		if exists {
 			status = string(StatusReady)
+			if hashErr == nil && ins.imageContextHash(ctx, tag) != wantHash {
+				isStale = true
+				status = string(StatusStale)
+			}
 		}
 
 		results = append(results, InfrastructureImageStatus{
@@ -171,13 +225,24 @@ func (ins *ImageInspector) inspectContainers(ctx context.Context) []Infrastructu
 			Kind:      "docker-container",
 			Arch:      arch,
 			Exists:    exists,
-			IsStale:   false,
+			IsStale:   isStale,
 			SizeHuman: data.sizeHuman,
 			CreatedAt: data.createdAt,
 			Status:    status,
 		})
 	}
 	return results
+}
+
+// imageContextHash returns the context-hash label of a local image ("" when
+// absent or on error).
+func (ins *ImageInspector) imageContextHash(ctx context.Context, tag string) string {
+	out, err := ins.exec.Run(ctx, "docker", "image", "inspect", "--format",
+		`{{ index .Config.Labels "`+ContextHashLabel+`" }}`, tag)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // bridgeStatusTimeout bounds the VM image status request to the host bridge.

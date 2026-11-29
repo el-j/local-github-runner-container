@@ -1,4 +1,5 @@
 import { BuildImagesModal } from "./components/BuildImagesModal";
+import { BuildBanner } from "./components/BuildBanner";
 import { client } from "./api/client";
 import { appendLog } from "./terminal";
 import { loadCacheStats, refreshState } from "./data";
@@ -26,8 +27,9 @@ export async function loadInitialLogs(): Promise<void> {
  * Subscribes to the server-sent event stream and starts the background polling timers.
  *
  * @param imagesModal - Receives image build progress events and periodic refreshes.
+ * @param banner - Page-wide build banner, receives the same build progress events.
  */
-export function startStreams(imagesModal: BuildImagesModal): void {
+export function startStreams(imagesModal: BuildImagesModal, banner: BuildBanner): void {
   client.subscribeSSE({
     onFleet: (newState) => {
       setConnectionStatus("online", "LIVE OBSERVABILITY");
@@ -38,6 +40,7 @@ export function startStreams(imagesModal: BuildImagesModal): void {
     },
     onBuildProgress: (progress) => {
       imagesModal.handleProgressEvent(progress);
+      banner.handleProgress(progress);
     },
     onError: () => {
       setConnectionStatus("error", "RECONNECTING...");

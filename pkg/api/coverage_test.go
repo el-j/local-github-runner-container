@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,6 +78,9 @@ func TestImageHandlers(t *testing.T) {
 	expectCode(t, do(handleTriggerBuild(fb), http.MethodPost, "/", ""), http.StatusAccepted)
 	fb.triggerEr = errors.New("busy")
 	expectCode(t, do(handleTriggerBuild(fb), http.MethodPost, "/", `{}`), http.StatusConflict)
+	fb.triggerEr = fmt.Errorf("%w: unsupported item", builder.ErrInvalidBuildRequest)
+	expectCode(t, do(handleTriggerBuild(fb), http.MethodPost, "/", `{}`), http.StatusBadRequest)
+	fb.triggerEr = nil
 
 	expectCode(t, do(handleCancelBuild(fb), http.MethodGet, "/", ""), http.StatusMethodNotAllowed)
 	expectCode(t, do(handleCancelBuild(fb), http.MethodPost, "/", ""), http.StatusOK)
@@ -621,4 +625,29 @@ failedDone:
 	if sDeps == nil {
 		t.Fatal("expected non-nil server with deps")
 	}
+}
+
+func TestServer_ExposesBuildManagerAndInspector(t *testing.T) {
+	s := NewServer(&config.Config{}, state.NewState(1, "t", nil), "", "", nil, time.Second)
+	if s.BuildManager() == nil || s.ImageInspector() == nil {
+		t.Fatal("server must expose its build manager and image inspector")
+	}
+}
+
+// The heartbeat path must be covered deterministically: CI coverage flipped
+// below 100% when no ping happened to fire in other tests.
+func TestSSE_HeartbeatPing(t *testing.T) {
+	st := state.NewState(1, "t", nil)
+	w := newSSEWriter(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := runSSE(st, w, 2*time.Millisecond, ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(w.String(), ": ping") {
+		if time.Now().After(deadline) {
+			t.Fatal("no heartbeat ping written")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	waitDone(t, done)
 }

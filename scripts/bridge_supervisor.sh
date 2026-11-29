@@ -104,6 +104,20 @@ wait_for_health() {
     return 1
 }
 
+# Golden-VM stamp/state dir per bridge mode. `make build-vm-base` must use the
+# same one, or the bridge reports freshly built golden VMs as stale.
+LAUNCHD_STATE_DIR="$HOME/.runzero-state"
+NOHUP_STATE_DIR="$REPO_DIR/.runzero-state"
+
+# Prints the state dir of the running bridge (or of the mode `start` would pick).
+bridge_state_dir() {
+    case "$(active_mode)" in
+        launchd) echo "$LAUNCHD_STATE_DIR" ;;
+        nohup) echo "$NOHUP_STATE_DIR" ;;
+        *) if use_launchd; then echo "$LAUNCHD_STATE_DIR"; else echo "$NOHUP_STATE_DIR"; fi ;;
+    esac
+}
+
 # Copies the runzero binary to $BRIDGE_HOME, replacing the previous copy.
 stage_bridge() {
     mkdir -p "$BRIDGE_HOME"
@@ -148,7 +162,7 @@ render_plist() {
     <key>RUNZERO_BRIDGE_TOKEN</key>
     <string>${token}</string>
     <key>RUNZERO_STATE_DIR</key>
-    <string>${HOME}/.runzero-state</string>
+    <string>${LAUNCHD_STATE_DIR}</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -181,7 +195,7 @@ nohup_start() {
     fi
     (
         cd "$REPO_DIR"
-        RUNZERO_STATE_DIR="$REPO_DIR/.runzero-state" PROVISION_SCRIPT="$REPO_DIR/docker/provision-toolchain.sh" nohup ./bin/runzero bridge > "$LOG_FILE" 2>&1 &
+        RUNZERO_STATE_DIR="$NOHUP_STATE_DIR" PROVISION_SCRIPT="$REPO_DIR/docker/provision-toolchain.sh" nohup ./bin/runzero bridge > "$LOG_FILE" 2>&1 &
         echo $! > "$PID_FILE"
     )
     echo "nohup" > "$MODE_FILE"
@@ -289,12 +303,15 @@ case "${1:-status}" in
             *) echo "Not running" ;;
         esac
         ;;
+    state-dir)
+        bridge_state_dir
+        ;;
     stage)
         stage_bridge
         echo "Staged runzero binary into $BRIDGE_HOME"
         ;;
     *)
-        echo "Usage: $0 {start|stop|status|stage}" >&2
+        echo "Usage: $0 {start|stop|status|stage|state-dir}" >&2
         exit 1
         ;;
 esac

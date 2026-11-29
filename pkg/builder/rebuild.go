@@ -2,8 +2,15 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 )
+
+// orbctlCreateTimeout bounds `orbctl create` for a staging VM, which can stall
+// forever while OrbStack fetches the distro image. Override with
+// RUNZERO_ORBCTL_CREATE_TIMEOUT (Go duration).
+var orbctlCreateTimeout = 10 * time.Minute
 
 // BuildBaseImage provisions a new golden base VM with zero downtime for existing jobs.
 func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (bool, error) {
@@ -32,7 +39,17 @@ func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (bool, 
 	}
 	createArgs = append(createArgs, b.cfg.Distro, stagingName)
 
-	if _, err := b.exec.Run(ctx, "orbctl", createArgs...); err != nil {
+	createCtx, cancelCreate := context.WithTimeout(ctx, orbctlCreateTimeout)
+	_, err := b.exec.Run(createCtx, "orbctl", createArgs...)
+	timedOut := errors.Is(createCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	cancelCreate()
+	if timedOut {
+		_, _ = b.exec.Run(ctx, "orbctl", "delete", "-f", stagingName)
+		msg := fmt.Sprintf("orbctl create timed out after %s (OrbStack image fetch stalled?)", orbctlCreateTimeout)
+		b.EmitEvent(StatusFailed, arch, msg)
+		return false, errors.New(msg)
+	}
+	if err != nil {
 		b.EmitEvent(StatusFailed, arch, fmt.Sprintf("Failed creating VM %s: %v", stagingName, err))
 		return false, fmt.Errorf("failed creating staging VM %s: %w", stagingName, err)
 	}

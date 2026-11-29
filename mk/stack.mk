@@ -17,11 +17,15 @@ ensure-images: ## Build runner images that `docker compose up` skips (docker run
 	@if command -v orbctl >/dev/null 2>&1; then $(MAKE) --no-print-directory build-vm-base; fi
 
 .PHONY: start
-start: check-env init-cache ensure-images bridge-start ## Start autoscaler + host VM bridge + proxies + dashboard (containerized)
+# Runner images and golden VMs are NOT built here: the autoscaler checks them on
+# boot and builds what is missing/stale in the background, with live progress in
+# the dashboard (run `make ensure-images` to build them up front instead).
+start: check-env init-cache bridge-start ## Start autoscaler + host VM bridge + proxies + dashboard (containerized)
 	@echo "$(CYAN)Starting RunZero containerized stack (Autoscaler, Dashboard, Proxy registries)...$(RESET)"
 	@docker compose up -d --build
 	@echo "$(GREEN)RunZero Fleet & Observability Stack is running!$(RESET)"
 	@echo "  • 📊 Web Dashboard:  $(BOLD)http://localhost:49505$(RESET) (Run $(BOLD)make dashboard$(RESET))"
+	@echo "  • 🔨 Runner images & golden VMs build in the background — progress shows in the dashboard."
 	@echo "  • 🌉 Host VM Bridge: $(BOLD)http://localhost:49504$(RESET)"
 	@echo "  • 📦 Verdaccio UI:   $(BOLD)http://localhost:49501$(RESET)"
 	@echo "  • 🐧 APT Cacher:     $(BOLD)http://localhost:49503/acng-report.html$(RESET)"
