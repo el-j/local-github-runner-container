@@ -3,6 +3,8 @@ package builder
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -113,9 +115,13 @@ func TestReconcile_SkipsWhenBuildActive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := m.ReconcileOnStartup(context.Background(), ins, "both")
-	if p != nil || err != nil {
-		t.Errorf("expected (nil, nil) while a build is active, got %+v, %v", p, err)
+	// Reconcile waits for the active build (review #1) and never starts a second
+	// one meanwhile; give up waiting via ctx.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	p, err := m.ReconcileOnStartup(ctx, ins, "both")
+	if p != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("expected (nil, deadline exceeded) while a build is active, got %+v, %v", p, err)
 	}
 	if cur := m.GetActiveBuild(); cur.BuildID != active.BuildID {
 		t.Errorf("active build replaced: %s", cur.BuildID)
@@ -149,6 +155,10 @@ func TestReconcile_RetriesUnavailableVMs(t *testing.T) {
 		return []byte(`[{"name":"runzero-vm-base-arm64"}]`), nil
 	})
 	_ = ins.gb.WriteStamp("arm64")
+	// A bridge is configured but not up yet.
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	t.Setenv("HOST_VM_BRIDGE_URL", down.URL)
 
 	p, err := m.ReconcileOnStartup(context.Background(), ins, "both")
 	if err != nil || p == nil {

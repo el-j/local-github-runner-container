@@ -27,14 +27,15 @@ func ContextHash(dir string) (string, error) {
 		return "", fmt.Errorf("%s is not a directory", dir)
 	}
 
-	var files []string
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	fsys := os.DirFS(dir)
+	var files []string // slash-separated, relative to dir
+	err = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if path != dir && strings.HasPrefix(d.Name(), ".") {
-				return filepath.SkipDir
+			if path != "." && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
 			}
 			return nil
 		}
@@ -46,23 +47,11 @@ func ContextHash(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	rels := make(map[string]string, len(files))
-	keys := make([]string, 0, len(files))
-	for _, f := range files {
-		rel, err := filepath.Rel(dir, f)
-		if err != nil {
-			return "", err
-		}
-		rel = filepath.ToSlash(rel)
-		rels[rel] = f
-		keys = append(keys, rel)
-	}
-	sort.Strings(keys)
+	sort.Strings(files)
 
 	h := sha256.New()
-	for _, rel := range keys {
-		data, err := os.ReadFile(rels[rel])
+	for _, rel := range files {
+		data, err := fs.ReadFile(fsys, rel)
 		if err != nil {
 			return "", err
 		}

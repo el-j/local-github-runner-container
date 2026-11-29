@@ -161,6 +161,17 @@ func allUnavailable(imgs []InfrastructureImageStatus) bool {
 func (ins *ImageInspector) inspectContainers(ctx context.Context) []InfrastructureImageStatus {
 	arches := []string{"arm64", "amd64"}
 	out, err := ins.exec.Run(ctx, "docker", "images", "--format", "{{.Repository}}:{{.Tag}}|{{.ID}}|{{.Size}}|{{.CreatedAt}}")
+	if err != nil {
+		// Docker unreachable: the images' state is unknown, not "missing".
+		results := make([]InfrastructureImageStatus, 0, len(arches))
+		for _, arch := range arches {
+			tag := "local-github-runner:" + arch
+			results = append(results, InfrastructureImageStatus{
+				ID: tag, Name: tag, Kind: "docker-container", Arch: arch, Status: string(StatusUnavailable),
+			})
+		}
+		return results
+	}
 	found := make(map[string]struct {
 		id        string
 		sizeHuman string

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -51,6 +52,10 @@ func handleTriggerBuild(buildMgr buildController) http.HandlerFunc {
 		}
 
 		progress, err := buildMgr.TriggerBuild(r.Context(), req)
+		if errors.Is(err, builder.ErrInvalidBuildRequest) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return

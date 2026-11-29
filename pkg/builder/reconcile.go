@@ -2,7 +2,9 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -14,6 +16,9 @@ import (
 var (
 	reconcileVMRetries    = 3
 	reconcileVMRetryDelay = 5 * time.Second
+	// reconcilePollInterval is how often the startup check looks whether a build
+	// that was already running (e.g. the scaler's own rebuild) has finished.
+	reconcilePollInterval = 2 * time.Second
 )
 
 // PlanStartupBuilds returns the images that need building, in order: missing
@@ -57,12 +62,42 @@ func PlanStartupBuilds(st ImagesStatusResponse, runnerArch, hostArch string) []I
 // "startup") for those missing or stale. It returns (nil, nil) when nothing
 // needs building or a build is already running.
 func (m *BuildManager) ReconcileOnStartup(ctx context.Context, ins *ImageInspector, runnerArch string) (*ImageBuildProgress, error) {
-	if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
-		return nil, nil
-	}
+	for {
+		// A build may already be running (the scaler rebuilding a missing image,
+		// or the operator). Wait for it instead of dropping the rest of the plan;
+		// if the operator cancelled it, leave the remaining builds to them.
+		if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
+			finished, err := m.waitForBuild(ctx, active.BuildID)
+			if err != nil {
+				return nil, err
+			}
+			if finished != nil && finished.Error == errCancelledByOperator {
+				return nil, nil
+			}
+		}
 
+		items, err := m.planStartup(ctx, ins, runnerArch)
+		if err != nil || len(items) == 0 {
+			return nil, err
+		}
+
+		p, err := m.TriggerBuild(ctx, ImageBuildRequest{Items: items, Trigger: "startup"})
+		if errors.Is(err, ErrBuildInProgress) {
+			continue // another build started meanwhile: wait for it, then re-plan
+		}
+		return p, err
+	}
+}
+
+// planStartup inspects the images (re-trying VM status while a configured
+// bridge may still be starting) and returns what needs building.
+func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, runnerArch string) ([]ImageBuildItem, error) {
 	st, known := ins.InspectWithVMKnown(ctx)
-	for i := 0; !known && i < reconcileVMRetries; i++ {
+	retries := reconcileVMRetries
+	if bridge := os.Getenv("HOST_VM_BRIDGE_URL"); bridge == "" || bridge == "none" {
+		retries = 0 // no bridge that could still be starting
+	}
+	for i := 0; !known && i < retries; i++ {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -81,10 +116,21 @@ func (m *BuildManager) ReconcileOnStartup(ctx context.Context, ins *ImageInspect
 		names[i] = fmt.Sprintf("%s/%s (%s)", it.Kind, it.Arch, it.Reason)
 	}
 	m.appendLog(fmt.Sprintf("[BUILD] Startup check: %d image(s) to build: %s", len(items), strings.Join(names, ", ")))
+	return items, nil
+}
 
-	p, err := m.TriggerBuild(ctx, ImageBuildRequest{Items: items, Trigger: "startup"})
-	if err != nil && strings.Contains(err.Error(), "already in progress") {
-		return nil, nil
+// waitForBuild blocks until build id is no longer building and returns its
+// final progress.
+func (m *BuildManager) waitForBuild(ctx context.Context, id string) (*ImageBuildProgress, error) {
+	for {
+		p, ok := m.GetBuildByID(id)
+		if !ok || p.Status != string(StatusBuilding) {
+			return p, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(reconcilePollInterval):
+		}
 	}
-	return p, err
 }
