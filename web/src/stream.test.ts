@@ -10,6 +10,7 @@ const renderState = vi.hoisted(() => vi.fn());
 vi.mock("./render/state", () => ({ renderState }));
 
 import type { BuildImagesModal } from "./components/BuildImagesModal";
+import type { BuildBanner } from "./components/BuildBanner";
 import { loadInitialLogs, startStreams } from "./stream";
 
 beforeEach(() => {
@@ -50,7 +51,8 @@ describe("startStreams", () => {
   it("wires SSE callbacks and timers", () => {
     vi.useFakeTimers();
     const modal = { handleProgressEvent: vi.fn(), refresh: vi.fn() } as unknown as BuildImagesModal;
-    startStreams(modal);
+    const banner = { handleProgress: vi.fn() } as unknown as BuildBanner;
+    startStreams(modal, banner);
     const es = FakeEventSource.instances[0];
 
     es.emit("fleet", JSON.stringify(fleet({})));
@@ -61,6 +63,7 @@ describe("startStreams", () => {
     expect(dom.logTerminal!.children).toHaveLength(1);
     es.emit("build_progress", '{"x":1}');
     expect(modal.handleProgressEvent).toHaveBeenCalledWith({ x: 1 });
+    expect(banner.handleProgress).toHaveBeenCalledWith({ x: 1 });
     es.onerror?.(new Event("error"));
     expect(dom.connectionText!.textContent).toBe("RECONNECTING...");
     expect(dom.connectionBadge!.classList.contains("error")).toBe(true);

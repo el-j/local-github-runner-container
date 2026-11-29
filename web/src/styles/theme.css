@@ -3484,3 +3484,40 @@ body {
     opacity: 0.55;
   }
 }
+
+/* Background image/VM build banner (BuildBanner.ts) */
+.build-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid var(--border-cyan);
+  background: var(--cyan-dim);
+  color: var(--text-primary, #e6e9ef);
+}
+.build-banner[hidden] {
+  display: none;
+}
+.build-banner[data-tone="error"] {
+  border-color: var(--border-crimson);
+  background: var(--crimson-dim);
+}
+.build-banner[data-tone="ok"] {
+  border-color: var(--emerald-glow);
+  background: var(--emerald-dim);
+}
+.build-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.build-banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}

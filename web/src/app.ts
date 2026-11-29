@@ -1,5 +1,6 @@
 import { renderDashboardShell } from "./layout/renderDashboardShell";
 import { BuildImagesModal } from "./components/BuildImagesModal";
+import { BuildBanner } from "./components/BuildBanner";
 import { loadCacheStats, loadSettings, refreshState } from "./data";
 import { initDom } from "./dom";
 import { initHandlers } from "./handlers";
@@ -31,5 +32,6 @@ export async function startApp(): Promise<void> {
 
   // Infrastructure Images Modal
   const imagesModal = new BuildImagesModal();
-  startStreams(imagesModal);
+  const buildBanner = new BuildBanner(() => imagesModal.open());
+  startStreams(imagesModal, buildBanner);
 }

@@ -30,6 +30,13 @@ vi.mock("./components/BuildImagesModal", () => ({
     }
   },
 }));
+vi.mock("./components/BuildBanner", () => ({
+  BuildBanner: class {
+    constructor() {
+      m.order.push("banner");
+    }
+  },
+}));
 vi.mock("./styles/theme.css", () => ({}));
 
 import { hooks } from "./hooks";
@@ -51,6 +58,7 @@ describe("startApp", () => {
       "cache",
       "logs",
       "modal",
+      "banner",
       "streams",
     ]);
     const { setConnectionStatus } = await import("./ui");
