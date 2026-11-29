@@ -32,6 +32,11 @@ func NewGoldenBuilder(cfg Config, exec driver.CmdExecutor) *GoldenBuilder {
 	if exec == nil {
 		exec = &driver.OSExecutor{}
 	}
+	if v := os.Getenv("RUNZERO_ORBCTL_CREATE_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			orbctlCreateTimeout = d
+		}
+	}
 	return &GoldenBuilder{
 		cfg:    cfg,
 		exec:   exec,

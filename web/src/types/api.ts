@@ -383,6 +383,13 @@ export interface components {
             rate_limit_limit?: number;
             actions_billing?: components["schemas"]["ActionsBilling"];
         };
+        /** @description One image a build covers */
+        ImageBuildItem: {
+            kind: ("container" | "vm") | string;
+            arch: ("arm64" | "amd64") | string;
+            /** @description Why it is built: missing or stale (startup check), or requested by hand */
+            reason: ("missing" | "stale" | "requested") | string;
+        };
         /** @description Real-time progress of an in-flight image build */
         ImageBuildProgress: {
             build_id: string;
@@ -396,12 +403,24 @@ export interface components {
             completed_at?: string;
             error?: string;
             log_lines?: string[];
+            /** @description Ordered images this build covers */
+            items?: components["schemas"]["ImageBuildItem"][];
+            /**
+             * Format: int32
+             * @description Index into items of the image being built (or the one that failed)
+             */
+            current_index: number;
+            /** @description Who started the build */
+            trigger?: ("startup" | "manual" | "auto") | string;
         };
         /** @description Request payload to trigger image builds */
         ImageBuildRequest: {
             target: ("all" | "vm" | "container") | string;
             arch?: ("all" | "arm64" | "amd64") | string;
             force?: boolean;
+            /** @description Explicit images to build; replaces the target/arch expansion when set */
+            items?: components["schemas"]["ImageBuildItem"][];
+            trigger?: ("startup" | "manual" | "auto") | string;
         };
         /** @description Overall status of all required infrastructure images */
         ImagesStatusResponse: {

@@ -256,6 +256,20 @@ model ImageBuildProgress {
   completed_at?: string;
   error?: string;
   log_lines?: string[];
+  /** Ordered images this build covers */
+  items?: ImageBuildItem[];
+  /** Index into items of the image being built (or the one that failed) */
+  current_index: int32;
+  /** Who started the build */
+  trigger?: "startup" | "manual" | "auto" | string;
+}
+
+/** One image a build covers */
+model ImageBuildItem {
+  kind: "container" | "vm" | string;
+  arch: "arm64" | "amd64" | string;
+  /** Why it is built: missing or stale (startup check), or requested by hand */
+  reason: "missing" | "stale" | "requested" | string;
 }
 
 /** Overall status of all required infrastructure images */
@@ -271,6 +285,9 @@ model ImageBuildRequest {
   target: "all" | "vm" | "container" | string;
   arch?: "all" | "arm64" | "amd64" | string;
   force?: boolean;
+  /** Explicit images to build; replaces the target/arch expansion when set */
+  items?: ImageBuildItem[];
+  trigger?: "startup" | "manual" | "auto" | string;
 }
 
 // =============================================================================

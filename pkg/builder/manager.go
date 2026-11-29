@@ -38,6 +38,8 @@ type BuildManager struct {
 	logHook      LogHook
 	progressHook ProgressHook
 	dockerDir    string
+	// runItem builds one item; nil means the real container/VM builders.
+	runItem func(ctx context.Context, it ImageBuildItem) error
 }
 
 // NewBuildManager creates a new asynchronous build coordinator.
@@ -120,6 +122,15 @@ func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) 
 		arch = "all"
 	}
 
+	items := req.Items
+	if len(items) == 0 {
+		items = itemsFor(target, arch)
+	}
+	trigger := req.Trigger
+	if trigger == "" {
+		trigger = "manual"
+	}
+
 	buildID := fmt.Sprintf("build-%d", time.Now().Unix())
 	now := time.Now().UTC().Format(time.RFC3339)
 
@@ -132,6 +143,8 @@ func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) 
 		CurrentStep: "Queued image build...",
 		StartedAt:   now,
 		LogLines:    make([]string, 0),
+		Items:       items,
+		Trigger:     trigger,
 	}
 
 	m.activeBuild = progress
@@ -171,35 +184,47 @@ func (m *BuildManager) CancelBuild() error {
 	return nil
 }
 
-func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, req ImageBuildRequest) {
+func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, _ ImageBuildRequest) {
 	defer m.finishBuild(progress)
 
-	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s)", progress.BuildID, progress.Target, progress.Arch))
+	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
 
-	targets := buildTargets(progress.Target, progress.Arch)
-	totalSteps := len(targets)
-	for i, t := range targets {
+	items := progress.Items
+	if len(items) == 0 {
+		items = itemsFor(progress.Target, progress.Arch)
+		m.mu.Lock()
+		progress.Items = items
+		m.mu.Unlock()
+	}
+	total := len(items)
+	for i, it := range items {
 		if ctx.Err() != nil {
 			m.failBuild(progress, "Build cancelled")
 			return
 		}
 
-		pct := int(float64(i) / float64(totalSteps) * 100)
-		stepMsg := fmt.Sprintf("[%d/%d] Building %s image for %s...", i+1, totalSteps, t.kind, t.arch)
-		m.updateStep(progress, stepMsg, pct)
+		m.mu.Lock()
+		progress.CurrentIndex = i
+		m.mu.Unlock()
+		pct := int(float64(i) / float64(total) * 100)
+		m.updateStep(progress, fmt.Sprintf("[%d/%d] Building %s image for %s...", i+1, total, it.Kind, it.Arch), pct)
 
-		var err error
-		if t.kind == "container" {
-			err = m.buildContainerImage(ctx, t.arch)
-		} else {
-			err = m.buildVMImage(ctx, t.arch)
-		}
-
-		if err != nil {
-			m.failBuild(progress, fmt.Sprintf("Failed building %s (%s): %v", t.kind, t.arch, err))
+		if err := m.buildItem(ctx, it); err != nil {
+			m.failBuild(progress, fmt.Sprintf("Failed building %s (%s): %v", it.Kind, it.Arch, err))
 			return
 		}
 	}
+}
+
+// buildItem builds one image with the real builders unless runItem overrides it.
+func (m *BuildManager) buildItem(ctx context.Context, it ImageBuildItem) error {
+	if m.runItem != nil {
+		return m.runItem(ctx, it)
+	}
+	if it.Kind == "container" {
+		return m.buildContainerImage(ctx, it.Arch)
+	}
+	return m.buildVMImage(ctx, it.Arch)
 }
 
 // finishBuild marks a build that is still running as ready, clears the cancel
@@ -218,6 +243,15 @@ func (m *BuildManager) finishBuild(progress *ImageBuildProgress) {
 	if m.progressHook != nil {
 		m.progressHook(*progress)
 	}
+}
+
+// itemsFor expands a target/arch request into build items (reason "requested").
+func itemsFor(target, arch string) []ImageBuildItem {
+	var items []ImageBuildItem
+	for _, t := range buildTargets(target, arch) {
+		items = append(items, ImageBuildItem{Kind: t.kind, Arch: t.arch, Reason: "requested"})
+	}
+	return items
 }
 
 type buildTarget struct {

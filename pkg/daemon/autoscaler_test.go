@@ -199,7 +199,7 @@ func TestScaler_SpawnFailureBacksOffAndRebuildsMissingImage(t *testing.T) {
 	if tokenCalls != 1 {
 		t.Fatalf("expected 1 registration token request, got %d", tokenCalls)
 	}
-	if len(ib.requests) != 1 || ib.requests[0].Target != "container" || ib.requests[0].Arch != "amd64" {
+	if len(ib.requests) != 1 || ib.requests[0].Target != "container" || ib.requests[0].Arch != "amd64" || ib.requests[0].Trigger != "auto" {
 		t.Fatalf("expected one container/amd64 image build, got %+v", ib.requests)
 	}
 
