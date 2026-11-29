@@ -76,17 +76,18 @@ if [ "$ARCH" = "amd64" ] && [ "$(dpkg --print-architecture)" = "amd64" ]; then
   sudo apt-get install -y --no-install-recommends google-chrome-stable || true
 fi
 
-# Node 20/22/24 via nvm, with yarn + pnpm on each
-echo "==> Installing Node 20/22/24 via nvm..."
+# Node 20/22/24/26 via nvm, with yarn + pnpm on each
+echo "==> Installing Node via nvm..."
 export NVM_DIR="$HOME/.nvm"
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
 # shellcheck disable=SC1091
 . "$NVM_DIR/nvm.sh"
-nvm install 20 && nvm install 22 && nvm install 24
-nvm alias default 20
+nvm install 20 && nvm install 22 && nvm install 24 && nvm install 26
+nvm alias default 26
 nvm use 20 && npm install -g yarn pnpm
 nvm use 22 && npm install -g yarn pnpm
 nvm use 24 && npm install -g yarn pnpm
+nvm use 26 && npm install -g yarn pnpm
 nvm use default
 
 # Playwright OS-level deps (xvfb, GTK, gstreamer, PulseAudio...) so the per-job
