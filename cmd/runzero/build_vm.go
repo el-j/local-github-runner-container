@@ -56,8 +56,14 @@ func runBuildVMBase(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	// Golden-VM stamps must land where the host bridge reads them (the launchd
+	// bridge uses ~/.runzero-state), or freshly built VMs show up as stale.
+	stateDir := os.Getenv("RUNZERO_STATE_DIR")
+	if stateDir == "" {
+		stateDir = ".runzero-state"
+	}
 	cfg := builder.Config{
-		StateDir:            ".runzero-state",
+		StateDir:            stateDir,
 		ProvisionScriptPath: provisionScript,
 	}
 	gb := builder.NewGoldenBuilder(cfg, goldenExec)
