@@ -651,3 +651,18 @@ func TestSSE_HeartbeatPing(t *testing.T) {
 	cancel()
 	waitDone(t, done)
 }
+
+// #137: a priority change that cannot be saved must not be reported as saved.
+func TestRepoPriority_SaveFailureIsReported(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pm, _ := github.NewPriorityManager(filepath.Join(blocker, "repo_priority.json"), nil, nil)
+	st := state.NewState(1, "t", nil)
+	rec := do(handleRepoPriority(st, pm), http.MethodPost, "/", `{"priority":["o/a"],"paused":[]}`)
+	expectCode(t, rec, http.StatusInternalServerError)
+	if !strings.Contains(rec.Body.String(), "save") {
+		t.Errorf("error should say the priority could not be saved: %s", rec.Body.String())
+	}
+}

@@ -42,10 +42,18 @@ func handleRepoPriority(st *state.State, pm ...*github.PriorityManager) http.Han
 			payload.Paused = []string{}
 		}
 
+		var saveErr error
 		if len(pm) > 0 && pm[0] != nil {
-			_ = pm[0].Update(payload.Priority, payload.Paused)
+			saveErr = pm[0].Update(payload.Priority, payload.Paused)
 		}
+		// The new order is applied either way (the scheduler already uses it);
+		// report when it will not survive a restart.
 		st.SetRepoPriority(payload.Priority, payload.Paused)
+		if saveErr != nil {
+			st.AppendLog(fmt.Sprintf("[Go Engine] ⚠️ Repository priority applied but not saved: %v", saveErr))
+			writeError(w, http.StatusInternalServerError, "Priority applied but could not be saved (lost on restart): "+saveErr.Error())
+			return
+		}
 		st.AppendLog(fmt.Sprintf("[Go Engine] 🔀 Updated repository priority: %v (paused: %v)", payload.Priority, payload.Paused))
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"status":   "success",
