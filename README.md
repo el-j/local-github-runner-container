@@ -61,6 +61,8 @@ RunZero is the **first local runner fleet that gives you the choice between ultr
 |---|---|---|---|
 | 🐳 **Docker Containers** (`RUNNER_BACKEND=docker`) | [Docker Engine](https://docs.docker.com/engine/) / [OrbStack](https://orbstack.dev/) | Fast unit tests, linting, build pipelines, JS/Node/Go steps (**instant ~0.3s boot, ~20MB RAM**). | ✅ Unit-tested + automated e2e in CI |
 | 💻 **OrbStack Linux Machines** (`RUNNER_BACKEND=orbstack-vm`) | [OrbStack Virtualization](https://orbstack.dev/) | **Full systemd support**, background daemons, headless Chrome/Lighthouse, unconfined Docker daemon. | ✅ Unit-tested + manually verified against real OrbStack VMs |
+| 🍎 **macOS Tart VMs** (`RUNNER_BACKEND=tart-vm`) | [Tart (Virtualization.framework)](https://tart.run/) | Native macOS Xcode, dmg/codesign, Apple Silicon & cross-compilation (Apple licence limit of 2 concurrent VMs per Mac). | ✅ Unit-tested against Tart CLI |
+| 🪟 **Windows VMs** (`RUNNER_BACKEND=windows-vm`) | [UTM](https://mac.getutm.app/) / [Parallels](https://www.parallels.com/) | Native Windows 11 ARM64/x64 MSVC builds, packaging, PowerShell scripts. | ✅ Unit-tested against utmctl/prlctl |
 | 🪟 **Windows WSL2** (`RUNNER_BACKEND=wsl2`) | [Windows Subsystem for Linux 2](https://learn.microsoft.com/en-us/windows/wsl/) | Native Linux VM execution on Windows 10/11 & Windows Server. | ⚠️ Unit-tested only — **not yet verified against a real Windows/WSL2 host** |
 | 🐧 **Canonical Multipass** (`RUNNER_BACKEND=multipass`) | [Canonical Multipass](https://multipass.run/) | Universal cross-platform VM backend for macOS, Linux, and Windows. | ⚠️ Unit-tested only — **not yet verified against a real Multipass install** |
 

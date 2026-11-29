@@ -14,7 +14,8 @@ import (
 )
 
 type mockExecutor struct {
-	runFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
+	runFunc      func(ctx context.Context, name string, args ...string) ([]byte, error)
+	lookPathFunc func(file string) (string, error)
 }
 
 func (m *mockExecutor) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -25,6 +26,9 @@ func (m *mockExecutor) Run(ctx context.Context, name string, args ...string) ([]
 }
 
 func (m *mockExecutor) LookPath(file string) (string, error) {
+	if m.lookPathFunc != nil {
+		return m.lookPathFunc(file)
+	}
 	return file, nil
 }
 
@@ -71,6 +75,134 @@ func TestCheckOrbStack(t *testing.T) {
 	resErr := CheckOrbStack(ctx, mockErr)
 	if resErr.Status != StatusWarn {
 		t.Fatalf("expected warn, got: %+v", resErr)
+	}
+}
+
+func TestCheckTart(t *testing.T) {
+	ctx := context.Background()
+	mockOK := &mockExecutor{
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte(`[{"Name":"runzero-macos-base"}]`), nil
+		},
+	}
+	resOK := CheckTart(ctx, mockOK)
+	if resOK.Status != StatusOK || !strings.Contains(resOK.Detail, "runzero-macos-base available") {
+		t.Fatalf("expected ok with base image, got: %+v", resOK)
+	}
+
+	mockMissing := &mockExecutor{
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte(`[]`), nil
+		},
+	}
+	resMissing := CheckTart(ctx, mockMissing)
+	if resMissing.Status != StatusWarn || !strings.Contains(resMissing.Detail, "image missing") {
+		t.Fatalf("expected warn when base missing, got: %+v", resMissing)
+	}
+
+	mockErr := &mockExecutor{
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return nil, errors.New("tart not found")
+		},
+	}
+	resErr := CheckTart(ctx, mockErr)
+	if resErr.Status != StatusWarn || !strings.Contains(resErr.Detail, "not installed") {
+		t.Fatalf("expected warn when tart error, got: %+v", resErr)
+	}
+
+	// Nil executor defaults to OSExecutor
+	resNil := CheckTart(ctx, nil)
+	if resNil.Name != "tart CLI" {
+		t.Fatalf("unexpected check name: %s", resNil.Name)
+	}
+}
+
+func TestCheckWindowsVM(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. prlctl with base
+	mockPrlOK := &mockExecutor{
+		lookPathFunc: func(file string) (string, error) {
+			if file == "prlctl" {
+				return "/usr/local/bin/prlctl", nil
+			}
+			return "", errors.New("not found")
+		},
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte("runzero-windows-base running"), nil
+		},
+	}
+	res := CheckWindowsVM(ctx, mockPrlOK)
+	if res.Status != StatusOK || !strings.Contains(res.Detail, "runzero-windows-base available") {
+		t.Fatalf("expected prlctl ok, got: %+v", res)
+	}
+
+	// 2. prlctl without base
+	mockPrlMissing := &mockExecutor{
+		lookPathFunc: func(file string) (string, error) {
+			if file == "prlctl" {
+				return "/usr/local/bin/prlctl", nil
+			}
+			return "", errors.New("not found")
+		},
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte("other-vm running"), nil
+		},
+	}
+	res = CheckWindowsVM(ctx, mockPrlMissing)
+	if res.Status != StatusWarn || !strings.Contains(res.Detail, "runzero-windows-base missing") {
+		t.Fatalf("expected prlctl warn, got: %+v", res)
+	}
+
+	// 3. prlctl error, utmctl with base
+	mockUTMOK := &mockExecutor{
+		lookPathFunc: func(file string) (string, error) {
+			if file == "utmctl" {
+				return "/usr/local/bin/utmctl", nil
+			}
+			return "", errors.New("not found")
+		},
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte("runzero-windows-base running"), nil
+		},
+	}
+	res = CheckWindowsVM(ctx, mockUTMOK)
+	if res.Status != StatusOK || !strings.Contains(res.Detail, "utmctl (runzero-windows-base available)") {
+		t.Fatalf("expected utmctl ok, got: %+v", res)
+	}
+
+	// 4. utmctl without base
+	mockUTMMissing := &mockExecutor{
+		lookPathFunc: func(file string) (string, error) {
+			if file == "utmctl" {
+				return "/usr/local/bin/utmctl", nil
+			}
+			return "", errors.New("not found")
+		},
+		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			return []byte("other-vm running"), nil
+		},
+	}
+	res = CheckWindowsVM(ctx, mockUTMMissing)
+	if res.Status != StatusWarn || !strings.Contains(res.Detail, "utmctl installed (runzero-windows-base missing)") {
+		t.Fatalf("expected utmctl warn, got: %+v", res)
+	}
+
+	// 5. neither found / run fails
+	mockNone := &mockExecutor{
+		lookPathFunc: func(file string) (string, error) {
+			return "", errors.New("not found")
+		},
+	}
+	res = CheckWindowsVM(ctx, mockNone)
+	if res.Status != StatusWarn || !strings.Contains(res.Detail, "neither utmctl nor prlctl found") {
+		t.Fatalf("expected neither found warn, got: %+v", res)
+	}
+
+	// 6. nil executor defaults
+	resNil := CheckWindowsVM(ctx, nil)
+	if resNil.Name != "windows hypervisor" {
+		t.Fatalf("expected windows hypervisor check name, got: %s", resNil.Name)
 	}
 }
 

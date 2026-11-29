@@ -16,21 +16,28 @@ type Reaper struct {
 	ghClient  *github.Client
 	timeouts  Timeouts
 	firstSeen map[string]float64
+	exec      driver.CmdExecutor
 	// Logf, when set, receives notable actions such as cancelled zombie jobs.
 	Logf func(format string, args ...any)
 }
 
 // NewReaper creates a self-healing reaper instance.
-func NewReaper(driver driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts) *Reaper {
+func NewReaper(d driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts) *Reaper {
 	if timeouts.IdleSeconds <= 0 {
 		timeouts = DefaultTimeouts()
 	}
 	return &Reaper{
-		driver:    driver,
+		driver:    d,
 		ghClient:  ghClient,
 		timeouts:  timeouts,
 		firstSeen: make(map[string]float64),
+		exec:      &driver.OSExecutor{},
 	}
+}
+
+// SetExecutor overrides the default command executor.
+func (r *Reaper) SetExecutor(exec driver.CmdExecutor) {
+	r.exec = exec
 }
 
 // Reconcile executes a full reap pass across local active runners.
@@ -50,6 +57,7 @@ func (r *Reaper) Reconcile(
 	nowUnix := float64(time.Now().Unix())
 	reaped := r.ReconcileLocalRunners(ctx, localRunners, registrations, conclusiveRepos, nowUnix, standbyCount)
 	r.deleteReapedRegistrations(ctx, localRunners, registrations, reaped)
+	_ = r.ReapOrphanedEmulators(ctx, localRunners)
 	return reaped
 }
 
@@ -231,4 +239,20 @@ func runnerKey(runner state.RunnerInfo) string {
 		return runner.Name
 	}
 	return runner.ID
+}
+
+// ReapOrphanedEmulators terminates leftover qemu-system-* emulator processes
+// when no active runners are running an android-emulator job.
+func (r *Reaper) ReapOrphanedEmulators(ctx context.Context, localRunners []state.RunnerInfo) error {
+	for _, runner := range localRunners {
+		if strings.Contains(strings.ToLower(runner.Name), "android") {
+			return nil
+		}
+	}
+	exec := r.exec
+	if exec == nil {
+		exec = &driver.OSExecutor{}
+	}
+	_, err := exec.Run(ctx, "pkill", "-f", "qemu-system-")
+	return err
 }

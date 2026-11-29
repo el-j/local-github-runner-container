@@ -28,6 +28,12 @@ build-vm-base: build-go ## Build the golden OrbStack VM base image (slow; rerun 
 	@./bin/runzero build-vm-base
 	@echo "$(GREEN)Golden VM base image(s) ready. Ephemeral VM-routed jobs will now clone instantly.$(RESET)"
 
+.PHONY: build-macos-base
+build-macos-base: ## Pull or clone the golden macOS VM base image for Tart (runzero-macos-base)
+	@echo "$(CYAN)Provisioning golden macOS VM base image for Tart (runzero-macos-base)...$(RESET)"
+	@tart clone ghcr.io/cirruslabs/macos-sonoma-base:latest runzero-macos-base || echo "$(YELLOW)Failed to pull base image; if offline, create runzero-macos-base manually$(RESET)"
+	@echo "$(GREEN)macOS base image ready.$(RESET)"
+
 .PHONY: vm-list
 vm-list: ## List OrbStack Linux VMs
 	@orbctl list || true

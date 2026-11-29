@@ -59,12 +59,13 @@ func TestBackendKind(t *testing.T) {
 		"orb": KindOrbStack, "orbstack-vm": KindOrbStack, "vm-orb": KindOrbStack, "OrbStack": KindOrbStack,
 		"wsl": KindWSL2, "wsl2": KindWSL2, "windows": KindWSL2,
 		"multipass": KindMultipass, "canonical-multipass": KindMultipass, "vm": "vm", "bogus": "",
+		"tart": KindTart, "tart-vm": KindTart, "macos-vm": KindTart,
 	} {
 		if got := BackendKind(name); got != want {
 			t.Errorf("BackendKind(%q) = %q, want %q", name, got, want)
 		}
 	}
-	if !IsVMBackend("wsl2") || !IsVMBackend("vm") || IsVMBackend("docker") || IsVMBackend("auto") {
+	if !IsVMBackend("wsl2") || !IsVMBackend("vm") || !IsVMBackend("tart") || IsVMBackend("docker") || IsVMBackend("auto") {
 		t.Error("IsVMBackend misclassifies")
 	}
 	if normalizeArch("x86_64") != "amd64" || normalizeArch("aarch64") != "arm64" || hostArch() == "" {

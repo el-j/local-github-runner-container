@@ -97,6 +97,10 @@ func TestRouter_SelectDriver(t *testing.T) {
 	if d3c.Backend() != "orbstack" {
 		t.Errorf("expected orbstack by label postgres, got %s", d3c.Backend())
 	}
+	d3d := router.SelectDriver(RunnerSpec{Labels: []string{"self-hosted", "android-emulator"}})
+	if d3d.Backend() != "orbstack" {
+		t.Errorf("expected orbstack by label android-emulator, got %s", d3d.Backend())
+	}
 
 	// 3. Default fallback
 	d4 := router.SelectDriver(RunnerSpec{Labels: []string{"ubuntu-latest"}})

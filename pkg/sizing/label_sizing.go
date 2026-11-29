@@ -42,6 +42,10 @@ func ParseLabelSizing(labels []string) (cpus *int, memoryMiB *int) {
 		case "highmem":
 			m := 32768
 			memoryMiB = &m
+		case "android", "android-emulator":
+			c := 4
+			m := 8192
+			return &c, &m
 		}
 	}
 	return cpus, memoryMiB
