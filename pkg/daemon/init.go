@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -38,7 +39,17 @@ func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State)
 
 func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	dockerDriver := driver.NewDockerDriver(nil, store, "", "")
-	return driver.NewRouter(dockerDriver, initVMDriver(cfg, store), cfg.RunnerBackend, cfg.AutoRouteVM, store)
+	vmDriver := initVMDriver(cfg, store)
+	var macDriver driver.RunnerDriver
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		macDriver = driver.NewTartDriver(nil, store, "")
+	}
+	winDriver := initWindowsDriver(cfg, store)
+	return driver.NewPlatformRouter(dockerDriver, vmDriver, macDriver, winDriver, cfg.RunnerBackend, cfg.AutoRouteVM, store)
+}
+
+func initWindowsDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
+	return driver.NewWindowsDriver(nil, store, "", "")
 }
 
 // vmKind picks the VM engine: VM_BACKEND when set, else the engine

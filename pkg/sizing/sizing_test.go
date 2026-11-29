@@ -99,6 +99,8 @@ func TestParseLabelSizing(t *testing.T) {
 		{"large", 4, 8192},
 		{"medium", 2, 4096},
 		{"small", 1, 2048},
+		{"android", 4, 8192},
+		{"android-emulator", 4, 8192},
 	}
 	for _, tier := range tiers {
 		c, m := ParseLabelSizing([]string{tier.label})

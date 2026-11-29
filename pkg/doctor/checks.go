@@ -39,6 +39,47 @@ func CheckOrbStack(ctx context.Context, exec driver.CmdExecutor) CheckResult {
 	return CheckResult{Name: "orbctl CLI", Status: StatusOK, Detail: status}
 }
 
+// CheckTart tests Tart CLI presence and base image availability for macOS VM runners.
+func CheckTart(ctx context.Context, exec driver.CmdExecutor) CheckResult {
+	if exec == nil {
+		exec = &driver.OSExecutor{}
+	}
+	out, err := exec.Run(ctx, "tart", "list", "--format", "json")
+	if err != nil {
+		return CheckResult{Name: "tart CLI", Status: StatusWarn, Detail: "tart not installed or not functional"}
+	}
+	if strings.Contains(string(out), "runzero-macos-base") {
+		return CheckResult{Name: "tart CLI", Status: StatusOK, Detail: "installed (runzero-macos-base available)"}
+	}
+	return CheckResult{Name: "tart CLI", Status: StatusWarn, Detail: "installed (runzero-macos-base image missing)"}
+}
+
+// CheckWindowsVM tests Windows hypervisor CLI (utmctl or prlctl) presence.
+func CheckWindowsVM(ctx context.Context, exec driver.CmdExecutor) CheckResult {
+	if exec == nil {
+		exec = &driver.OSExecutor{}
+	}
+	if _, err := exec.LookPath("prlctl"); err == nil {
+		out, err := exec.Run(ctx, "prlctl", "list", "-a")
+		if err == nil {
+			if strings.Contains(string(out), "runzero-windows-base") {
+				return CheckResult{Name: "windows hypervisor", Status: StatusOK, Detail: "prlctl (runzero-windows-base available)"}
+			}
+			return CheckResult{Name: "windows hypervisor", Status: StatusWarn, Detail: "prlctl installed (runzero-windows-base missing)"}
+		}
+	}
+	if _, err := exec.LookPath("utmctl"); err == nil {
+		out, err := exec.Run(ctx, "utmctl", "list")
+		if err == nil {
+			if strings.Contains(string(out), "runzero-windows-base") {
+				return CheckResult{Name: "windows hypervisor", Status: StatusOK, Detail: "utmctl (runzero-windows-base available)"}
+			}
+			return CheckResult{Name: "windows hypervisor", Status: StatusWarn, Detail: "utmctl installed (runzero-windows-base missing)"}
+		}
+	}
+	return CheckResult{Name: "windows hypervisor", Status: StatusWarn, Detail: "neither utmctl nor prlctl found in PATH"}
+}
+
 // CheckGitHub verifies token authentication and rate limit availability.
 func CheckGitHub(ctx context.Context, client *github.Client) CheckResult {
 	if client == nil {

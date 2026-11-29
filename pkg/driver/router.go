@@ -137,7 +137,8 @@ func isVMTriggerLabel(label string) bool {
 	switch l {
 	case "vm", "orb", "orbstack", "linux-vm", "e2e", "browser", "playwright", "cypress",
 		"selenium", "lighthouse", "systemd", "gui", "unconfined", "postgres", "mysql",
-		"redis", "db", "database", "integration", "service", "services", "dind":
+		"redis", "db", "database", "integration", "service", "services", "dind",
+		"android", "android-emulator":
 		return true
 	}
 	return false

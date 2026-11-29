@@ -11,6 +11,7 @@ const (
 	KindOrbStack  = "orbstack"
 	KindWSL2      = "wsl2"
 	KindMultipass = "multipass"
+	KindTart      = "tart"
 )
 
 // BackendKind folds the backend names accepted by RUNNER_BACKEND / VM_BACKEND
@@ -28,6 +29,8 @@ func BackendKind(name string) string {
 		return KindWSL2
 	case "multipass", "canonical-multipass":
 		return KindMultipass
+	case "tart", "tart-vm", "macos-vm":
+		return KindTart
 	case "vm":
 		return "vm"
 	}
@@ -37,7 +40,7 @@ func BackendKind(name string) string {
 // IsVMBackend reports whether name selects a VM engine rather than containers.
 func IsVMBackend(name string) bool {
 	switch BackendKind(name) {
-	case KindOrbStack, KindWSL2, KindMultipass, "vm":
+	case KindOrbStack, KindWSL2, KindMultipass, KindTart, "vm":
 		return true
 	}
 	return false

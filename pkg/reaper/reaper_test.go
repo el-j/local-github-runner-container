@@ -188,3 +188,50 @@ func TestReconcileLocalRunners_StopsWithNameFallback(t *testing.T) {
 		t.Fatalf("expected stop by id and fallback by name, got %v", stopCalls)
 	}
 }
+
+type mockCmdExecutor struct {
+	runFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
+	calls   [][]string
+}
+
+func (m *mockCmdExecutor) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	m.calls = append(m.calls, append([]string{name}, args...))
+	if m.runFunc != nil {
+		return m.runFunc(ctx, name, args...)
+	}
+	return nil, nil
+}
+
+func (m *mockCmdExecutor) LookPath(file string) (string, error) {
+	return file, nil
+}
+
+func TestReapOrphanedEmulators(t *testing.T) {
+	ctx := context.Background()
+	mock := &mockCmdExecutor{}
+	r := NewReaper(nil, nil, Timeouts{})
+	r.SetExecutor(mock)
+
+	// 1. When an active runner is running an android job, emulators are kept
+	activeRunners := []state.RunnerInfo{{Name: "runzero-android-job1"}}
+	if err := r.ReapOrphanedEmulators(ctx, activeRunners); err != nil {
+		t.Fatal(err)
+	}
+	if len(mock.calls) != 0 {
+		t.Fatalf("expected no pkill calls when android runner active, got %d", len(mock.calls))
+	}
+
+	// 2. When no android runner active, pkill is called
+	noAndroidRunners := []state.RunnerInfo{{Name: "runzero-linux-job2"}}
+	if err := r.ReapOrphanedEmulators(ctx, noAndroidRunners); err != nil {
+		t.Fatal(err)
+	}
+	if len(mock.calls) != 1 || mock.calls[0][0] != "pkill" {
+		t.Fatalf("expected pkill call, got: %v", mock.calls)
+	}
+
+	// 3. Fallback to OSExecutor when exec is nil
+	rNilExec := NewReaper(nil, nil, Timeouts{})
+	rNilExec.exec = nil
+	_ = rNilExec.ReapOrphanedEmulators(ctx, noAndroidRunners)
+}
