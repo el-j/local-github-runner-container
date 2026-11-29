@@ -36,7 +36,7 @@ func runBuildVMBase(args []string, stdout, stderr io.Writer) int {
 		targetArches = []string{"arm64", "amd64"}
 	case "arm64", "aarch64":
 		targetArches = []string{"arm64"}
-	case "amd64", "x86_64":
+	case "amd64", "x86_64", "x64":
 		targetArches = []string{"amd64"}
 	default:
 		_, _ = fmt.Fprintf(stderr, "Unknown architecture: %s\n", *archFlag)

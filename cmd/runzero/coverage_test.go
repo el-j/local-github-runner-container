@@ -95,6 +95,7 @@ func TestRunDoctor_FailsOnHostCacheMissing(t *testing.T) {
 }
 
 func TestRunBuildVMBase_Paths(t *testing.T) {
+	t.Setenv("RUNNER_ARCH", "")
 	dir := t.TempDir()
 	t.Chdir(dir)
 	script := filepath.Join(dir, "prov.sh")
