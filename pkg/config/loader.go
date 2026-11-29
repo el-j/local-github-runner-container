@@ -15,6 +15,8 @@ type runnerOptions struct {
 	hostCache          string
 	minRunners         int
 	maxRunners         int
+	maxRunnersMacOS    int
+	maxRunnersWindows  int
 	nativeArchOverride string
 	cleanup            bool
 	busyTimeout        int
@@ -56,6 +58,15 @@ func loadRunnerOptions(env EnvLookup) (*runnerOptions, error) {
 	if minRunners > maxRunners {
 		return nil, &ConfigError{Message: fmt.Sprintf("MIN_RUNNERS=%d cannot exceed MAX_RUNNERS=%d", minRunners, maxRunners)}
 	}
+	maxMacOSBound := 2
+	maxRunnersMacOS, err := parseInt(env, "MAX_RUNNERS_MACOS", 2, 0, &maxMacOSBound)
+	if err != nil {
+		return nil, err
+	}
+	maxRunnersWindows, err := parseInt(env, "MAX_RUNNERS_WINDOWS", 2, 0, nil)
+	if err != nil {
+		return nil, err
+	}
 	busyTimeout, err := parseInt(env, "RUNNER_BUSY_TIMEOUT_SECONDS", 7200, 60, nil)
 	if err != nil {
 		return nil, err
@@ -81,6 +92,8 @@ func loadRunnerOptions(env EnvLookup) (*runnerOptions, error) {
 		hostCache:          strings.TrimSpace(hostCache),
 		minRunners:         minRunners,
 		maxRunners:         maxRunners,
+		maxRunnersMacOS:    maxRunnersMacOS,
+		maxRunnersWindows:  maxRunnersWindows,
 		busyTimeout:        busyTimeout,
 		cleanup:            cleanup,
 		nativeArchOverride: strings.ToLower(strings.TrimSpace(nativeArch)),

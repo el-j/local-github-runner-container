@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/el-j/run-zero/pkg/state"
@@ -40,6 +41,20 @@ func (d *dummyDriver) CleanupAll(ctx context.Context) error {
 		return d.cleanFunc()
 	}
 	return nil
+}
+
+type dummyPlatformDriver struct {
+	dummyDriver
+	supportedPlatform string
+	supportedArch     string
+}
+
+func (d *dummyPlatformDriver) Supports(platform, arch string) bool {
+	return (platform == "" || platform == d.supportedPlatform) && (arch == "" || arch == d.supportedArch)
+}
+
+func (d *dummyPlatformDriver) SupportedPlatforms() []string {
+	return []string{d.supportedPlatform}
 }
 
 func TestNewRouter_Defaults(t *testing.T) {
@@ -200,5 +215,227 @@ func TestRouter_StopRunnerFallsBackWhenRecordedBackendHasNoDriver(t *testing.T) 
 	}
 	if stoppedBy != "docker" {
 		t.Fatalf("expected fallback to the docker driver, got %q", stoppedBy)
+	}
+}
+
+func TestRouter_PlatformRoutingAndDrivers(t *testing.T) {
+	docker := &dummyDriver{backend: "docker"}
+	vm := &dummyDriver{backend: "orbstack"}
+	macos := &dummyDriver{backend: "tart"}
+	windows := &dummyDriver{backend: "utm"}
+	store := NewInstanceStore("")
+
+	r := NewPlatformRouter(docker, vm, macos, windows, "auto", false, store)
+	if r.MacOSDriver() != macos || r.WindowsDriver() != windows {
+		t.Fatalf("expected macos and windows drivers preserved")
+	}
+
+	// SelectDriver
+	if got := r.SelectDriver(RunnerSpec{Platform: "macos"}); got != macos {
+		t.Fatalf("expected macos driver, got %v", got)
+	}
+	if got := r.SelectDriver(RunnerSpec{Platform: "windows"}); got != windows {
+		t.Fatalf("expected windows driver, got %v", got)
+	}
+	if got := r.SelectDriver(RunnerSpec{Platform: "linux"}); got != docker {
+		t.Fatalf("expected docker driver for linux, got %v", got)
+	}
+	if got := r.SelectDriver(RunnerSpec{Labels: []string{"macos"}}); got != macos {
+		t.Fatalf("expected macos driver derived from labels, got %v", got)
+	}
+	if got := r.SelectDriver(RunnerSpec{Platform: "solaris"}); got != nil {
+		t.Fatalf("expected nil for unsupported platform, got %v", got)
+	}
+
+	// Missing driver returns nil
+	rNoMac := NewRouter(docker, vm, "auto", false, store)
+	if got := rNoMac.SelectDriver(RunnerSpec{Platform: "macos"}); got != nil {
+		t.Fatalf("expected nil when macos driver missing, got %v", got)
+	}
+	if got := rNoMac.SelectDriver(RunnerSpec{Platform: "windows"}); got != nil {
+		t.Fatalf("expected nil when windows driver missing, got %v", got)
+	}
+
+	// Setters
+	rNoMac.SetMacOSDriver(macos)
+	rNoMac.SetWindowsDriver(windows)
+	if rNoMac.MacOSDriver() != macos || rNoMac.WindowsDriver() != windows {
+		t.Fatal("expected setters to set drivers")
+	}
+
+	// PlatformDrivers map
+	driversMap := r.PlatformDrivers()
+	if driversMap["linux"] != "docker,orbstack" || driversMap["macos"] != "tart" || driversMap["windows"] != "utm" {
+		t.Fatalf("unexpected platform drivers map: %+v", driversMap)
+	}
+
+	// Supports and SupportedPlatforms with PlatformProvider
+	platDriver := &dummyPlatformDriver{dummyDriver: dummyDriver{backend: "docker"}, supportedPlatform: "linux", supportedArch: "amd64"}
+	rPlat := NewPlatformRouter(platDriver, nil, nil, nil, "auto", false, nil)
+	if !rPlat.Supports("linux", "amd64") || rPlat.Supports("linux", "arm64") {
+		t.Fatal("expected PlatformProvider Supports to be respected")
+	}
+
+	if !r.Supports("macos", "arm64") || !r.Supports("windows", "x64") || !r.Supports("linux", "amd64") {
+		t.Fatal("expected router to support configured platforms")
+	}
+	if r.Supports("unknown", "amd64") {
+		t.Fatal("router must not support unknown platform")
+	}
+
+	platforms := r.SupportedPlatforms()
+	if len(platforms) != 3 {
+		t.Fatalf("expected 3 platforms, got %v", platforms)
+	}
+
+	// Supports with empty platform defaults to linux
+	if !r.Supports("", "amd64") {
+		t.Fatal("empty platform must default to linux")
+	}
+
+	// Test Supports on empty router
+	emptyRouter := NewRouter(nil, nil, "auto", false, nil)
+	if emptyRouter.Supports("linux", "amd64") || emptyRouter.Supports("macos", "arm64") || emptyRouter.Supports("windows", "x64") {
+		t.Fatal("empty router must support no platforms")
+	}
+	if len(emptyRouter.SupportedPlatforms()) != 0 {
+		t.Fatal("empty router must have no supported platforms")
+	}
+
+	// SpawnRunner success and error
+	ctx := context.Background()
+	info, err := r.SpawnRunner(ctx, RunnerSpec{Platform: "macos", ID: "m1", Labels: []string{"macos"}})
+	if err != nil || info == nil || info.Platform != "macos" {
+		t.Fatalf("expected macos runner spawned with platform set, got info=%+v, err=%v", info, err)
+	}
+	infoLabel, err := r.SpawnRunner(ctx, RunnerSpec{ID: "m2", Labels: []string{"macos"}})
+	if err != nil || infoLabel == nil || infoLabel.Platform != "macos" {
+		t.Fatalf("expected macos runner spawned from labels, got info=%+v, err=%v", infoLabel, err)
+	}
+
+	_, err = emptyRouter.SpawnRunner(ctx, RunnerSpec{Platform: "macos"})
+	if err == nil || !strings.Contains(err.Error(), "no driver configured for platform macos") {
+		t.Fatalf("expected error when no driver for platform, got %v", err)
+	}
+	_, err = emptyRouter.SpawnRunner(ctx, RunnerSpec{})
+	if err == nil || !strings.Contains(err.Error(), "no driver configured for platform linux") {
+		t.Fatalf("expected error when no driver for platform linux, got %v", err)
+	}
+
+	// StopRunner with macos / windows errors
+	errMac := fmt.Errorf("mac fail")
+	failingMac := &dummyDriver{backend: "tart", stopFunc: func(id string) error { return errMac }}
+	rErrMac := NewPlatformRouter(docker, nil, failingMac, nil, "auto", false, nil)
+	if err := rErrMac.StopRunner(ctx, "m-id"); err != nil {
+		t.Fatalf("expected docker fallback to succeed, got %v", err)
+	}
+
+	rMacOnly := NewPlatformRouter(nil, nil, macos, nil, "auto", false, nil)
+	if err := rMacOnly.StopRunner(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	rMacOnlyFail := NewPlatformRouter(nil, nil, failingMac, nil, "auto", false, nil)
+	if err := rMacOnlyFail.StopRunner(ctx, "m1"); err != errMac {
+		t.Fatalf("expected mac err, got %v", err)
+	}
+
+	rWinOnly := NewPlatformRouter(nil, nil, nil, windows, "auto", false, nil)
+	if err := rWinOnly.StopRunner(ctx, "w1"); err != nil {
+		t.Fatal(err)
+	}
+	errWin := fmt.Errorf("win fail")
+	failingWin := &dummyDriver{backend: "utm", stopFunc: func(id string) error { return errWin }}
+	rWinOnlyFail := NewPlatformRouter(nil, nil, nil, failingWin, "auto", false, nil)
+	if err := rWinOnlyFail.StopRunner(ctx, "w1"); err != errWin {
+		t.Fatalf("expected win err, got %v", err)
+	}
+
+	failingDocker := &dummyDriver{backend: "docker", stopFunc: func(id string) error { return fmt.Errorf("d-fail") }}
+	rBothErr := NewPlatformRouter(failingDocker, nil, failingMac, nil, "auto", false, nil)
+	if err := rBothErr.StopRunner(ctx, "m-id"); err == nil || !strings.Contains(err.Error(), "macos stop failed") {
+		t.Fatalf("expected combined error with macos stop failed, got %v", err)
+	}
+
+	rWinErr := NewPlatformRouter(failingDocker, nil, nil, failingWin, "auto", false, nil)
+	if err := rWinErr.StopRunner(ctx, "w-id"); err == nil || !strings.Contains(err.Error(), "windows stop failed") {
+		t.Fatalf("expected combined error with windows stop failed, got %v", err)
+	}
+
+	rDockerOnlyFail := NewPlatformRouter(failingDocker, nil, nil, nil, "auto", false, nil)
+	if err := rDockerOnlyFail.StopRunner(ctx, "d-id"); err == nil {
+		t.Fatal("expected docker only error")
+	}
+
+	if err := emptyRouter.StopRunner(ctx, "none"); err != nil {
+		t.Fatalf("expected nil when no drivers, got %v", err)
+	}
+
+	// driverFor backends
+	for _, b := range []string{"tart", "macos", "macos-vm"} {
+		if r.driverFor(b) != macos {
+			t.Fatalf("expected macos driver for %s, got %v", b, r.driverFor(b))
+		}
+	}
+	for _, b := range []string{"windows", "windows-vm", "utm", "qemu"} {
+		if r.driverFor(b) != windows {
+			t.Fatalf("expected windows driver for %s, got %v", b, r.driverFor(b))
+		}
+	}
+	if r.driverFor("unknown") != nil {
+		t.Fatal("expected nil for unknown driver")
+	}
+}
+
+func TestIndividualDrivers_PlatformProvider(t *testing.T) {
+	// Docker
+	d := NewDockerDriver(nil, nil, "", "")
+	if !d.Supports("linux", "amd64") || !d.Supports("", "arm64") || d.Supports("macos", "arm64") {
+		t.Fatal("unexpected Docker Supports result")
+	}
+	if p := d.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Fatalf("unexpected Docker platforms: %v", p)
+	}
+
+	// OrbStack
+	orb := NewOrbStackDriver(nil, nil, "")
+	if !orb.Supports("linux", "arm64") || orb.Supports("windows", "x64") {
+		t.Fatal("unexpected OrbStack Supports result")
+	}
+	if p := orb.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Fatalf("unexpected OrbStack platforms: %v", p)
+	}
+
+	// WSL2
+	wsl := NewWSLDriver(nil, nil, "", "", "")
+	if !wsl.Supports("linux", "amd64") || wsl.Supports("macos", "arm64") {
+		t.Fatal("unexpected WSL Supports result")
+	}
+	if p := wsl.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Fatalf("unexpected WSL platforms: %v", p)
+	}
+
+	// Multipass
+	mp := NewMultipassDriver(nil, nil, "")
+	if !mp.Supports("linux", mp.hostArch) || !mp.Supports("", "both") || mp.Supports("macos", "arm64") {
+		t.Fatal("unexpected Multipass Supports result")
+	}
+	otherArch := "amd64"
+	if mp.hostArch == "amd64" {
+		otherArch = "arm64"
+	}
+	if mp.Supports("linux", otherArch) {
+		t.Fatal("Multipass must not support cross-arch on this host")
+	}
+	if p := mp.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Fatalf("unexpected Multipass platforms: %v", p)
+	}
+
+	// Bridge
+	br := NewBridgeDriver("http://localhost:8080", "orbstack", "", nil, nil)
+	if !br.Supports("linux", "amd64") || br.Supports("windows", "x64") {
+		t.Fatal("unexpected Bridge Supports result")
+	}
+	if p := br.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Fatalf("unexpected Bridge platforms: %v", p)
 	}
 }

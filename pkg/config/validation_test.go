@@ -28,6 +28,8 @@ func TestLoadConfig_ValidationErrors(t *testing.T) {
 		{"bad busy timeout", MapEnv{"RUNNER_BUSY_TIMEOUT_SECONDS": "10"}},
 		{"bad cleanup on shutdown", MapEnv{"CLEANUP_RUNNERS_ON_SHUTDOWN": "nope"}},
 		{"bad dashboard enabled", MapEnv{"DASHBOARD_ENABLED": "not-bool"}},
+		{"bad max runners macos", MapEnv{"MAX_RUNNERS_MACOS": "3"}},
+		{"bad max runners windows", MapEnv{"MAX_RUNNERS_WINDOWS": "-1"}},
 	}
 
 	for _, tt := range tests {

@@ -22,6 +22,9 @@ type State struct {
 	rateLimitRemaining *int
 	rateLimitLimit     *int
 	actionsBilling     *ActionsBilling
+	maxRunnersMacOS    int
+	maxRunnersWindows  int
+	platformDrivers    map[string]string
 	logs               []LogEntry
 	maxLogs            int
 	broker             *Broker
@@ -33,18 +36,21 @@ func NewState(maxRunners int, version string, broker *Broker) *State {
 		broker = NewBroker()
 	}
 	return &State{
-		version:          version,
-		autoscalerStatus: "running",
-		runners:          make([]RunnerInfo, 0),
-		queuedJobs:       make([]QueuedJob, 0),
-		completedJobs:    make([]CompletedJob, 0),
-		runnerLogs:       make(map[string]string),
-		maxRunners:       maxRunners,
-		repoPriority:     make([]string, 0),
-		pausedRepos:      make([]string, 0),
-		logs:             make([]LogEntry, 0),
-		maxLogs:          500,
-		broker:           broker,
+		version:           version,
+		autoscalerStatus:  "running",
+		runners:           make([]RunnerInfo, 0),
+		queuedJobs:        make([]QueuedJob, 0),
+		completedJobs:     make([]CompletedJob, 0),
+		runnerLogs:        make(map[string]string),
+		maxRunners:        maxRunners,
+		repoPriority:      make([]string, 0),
+		pausedRepos:       make([]string, 0),
+		maxRunnersMacOS:   2,
+		maxRunnersWindows: 2,
+		platformDrivers:   make(map[string]string),
+		logs:              make([]LogEntry, 0),
+		maxLogs:           500,
+		broker:            broker,
 	}
 }
 
@@ -88,12 +94,20 @@ func (s *State) GetSnapshot() FleetState {
 	pausedCopy := make([]string, len(s.pausedRepos))
 	copy(pausedCopy, s.pausedRepos)
 
+	driversCopy := make(map[string]string, len(s.platformDrivers))
+	for k, v := range s.platformDrivers {
+		driversCopy[k] = v
+	}
+
 	return FleetState{
 		Runners:            runnersCopy,
 		QueuedJobs:         jobsCopy,
 		CompletedJobs:      historyCopy,
 		BusyRunners:        busy,
 		MaxRunners:         s.maxRunners,
+		MaxRunnersMacOS:    s.maxRunnersMacOS,
+		MaxRunnersWindows:  s.maxRunnersWindows,
+		PlatformDrivers:    driversCopy,
 		FreeSlots:          free,
 		RepoPriority:       prioCopy,
 		PausedRepos:        pausedCopy,

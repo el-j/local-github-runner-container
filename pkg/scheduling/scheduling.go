@@ -20,6 +20,68 @@ const (
 	DefaultMemoryMiB = 4096
 )
 
+// Supported operating system platforms.
+const (
+	PlatformLinux   = "linux"
+	PlatformMacOS   = "macos"
+	PlatformWindows = "windows"
+)
+
+// PlatformDisplayName returns the user-facing name for an operating system platform.
+func PlatformDisplayName(platform string) string {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case PlatformMacOS, "osx", "darwin":
+		return "macOS"
+	case PlatformWindows, "win":
+		return "Windows"
+	case PlatformLinux:
+		return "Linux"
+	default:
+		return platform
+	}
+}
+
+// PlatformForLabel maps an individual label to its canonical platform ("macos", "windows", "linux"),
+// or "" if the label does not specify an operating system.
+func PlatformForLabel(label string) string {
+	l := strings.ToLower(strings.TrimSpace(label))
+	switch l {
+	case "macos", "osx", "darwin":
+		return PlatformMacOS
+	case "windows", "win":
+		return PlatformWindows
+	case "linux":
+		return PlatformLinux
+	}
+	for _, tok := range tokenizeLower(l) {
+		switch tok {
+		case "macos", "osx", "darwin":
+			return PlatformMacOS
+		case "windows", "win":
+			return PlatformWindows
+		case "linux":
+			return PlatformLinux
+		}
+	}
+	return ""
+}
+
+// IsPlatformLabel reports whether the label specifies an operating system platform.
+func IsPlatformLabel(label string) bool {
+	return PlatformForLabel(label) != ""
+}
+
+// JobPlatform derives the target operating system platform from the job's labels.
+// It defaults to PlatformLinux when no platform label is present.
+func JobPlatform(labels []string) string {
+	for _, l := range labels {
+		if p := PlatformForLabel(l); p != "" {
+			return p
+		}
+	}
+	return PlatformLinux
+}
+
 // Policy is the operator configuration a decision depends on.
 type Policy struct {
 	// Backend is RUNNER_BACKEND; "" or "auto" lets the job decide.
@@ -55,8 +117,9 @@ type Job struct {
 
 // Decision is where and how a job runs.
 type Decision struct {
-	Backend string
-	Arch    string
+	Backend  string
+	Platform string
+	Arch     string
 	// Trigger explains a VM routing: the workflow's VM reason (e.g.
 	// "services", "docker-compose"), "label:<l>", "name:<t>" or
 	// "workflow:<t>"; empty when the job runs in a container.
@@ -72,7 +135,14 @@ func (d Decision) RequiresVM() bool { return d.Backend != "docker" }
 func Plan(p Policy, job Job) Decision {
 	backend, trigger := Backend(p, job)
 	cpus, mem := Size(p, job.Labels)
-	return Decision{Backend: backend, Arch: Arch(p, job), Trigger: trigger, CPUs: cpus, MemoryMiB: mem}
+	return Decision{
+		Backend:   backend,
+		Platform:  JobPlatform(job.Labels),
+		Arch:      Arch(p, job),
+		Trigger:   trigger,
+		CPUs:      cpus,
+		MemoryMiB: mem,
+	}
 }
 
 // Backend picks the runner backend. A configured RUNNER_BACKEND wins; with

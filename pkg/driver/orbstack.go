@@ -38,6 +38,17 @@ func (o *OrbStackDriver) Backend() string {
 	return "orbstack"
 }
 
+// Supports reports whether OrbStack can serve the target platform and arch.
+func (o *OrbStackDriver) Supports(platform, arch string) bool {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	return p == "" || p == "linux"
+}
+
+// SupportedPlatforms returns the platforms OrbStack supports.
+func (o *OrbStackDriver) SupportedPlatforms() []string {
+	return []string{"linux"}
+}
+
 // SpawnRunner creates, configures, and boots a new OrbStack Linux VM runner.
 func (o *OrbStackDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.RunnerInfo, error) {
 	name := spec.Name

@@ -20,6 +20,8 @@ type SettingsUpdate struct {
 	RunnerArch        *string
 	MinRunners        *int
 	MaxRunners        *int
+	MaxRunnersMacOS   *int
+	MaxRunnersWindows *int
 	PollInterval      *int
 	DiscoveryInterval *int
 	ProxiesEnabled    *bool
@@ -72,6 +74,22 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 		}
 		cfg.MaxRunners = *update.MaxRunners
 		dotEnvUpdates["MAX_RUNNERS"] = strconv.Itoa(*update.MaxRunners)
+	}
+
+	if update.MaxRunnersMacOS != nil {
+		if *update.MaxRunnersMacOS < 0 || *update.MaxRunnersMacOS > 2 {
+			return nil, fmt.Errorf("max_runners_macos must be between 0 and 2")
+		}
+		cfg.MaxRunnersMacOS = *update.MaxRunnersMacOS
+		dotEnvUpdates["MAX_RUNNERS_MACOS"] = strconv.Itoa(*update.MaxRunnersMacOS)
+	}
+
+	if update.MaxRunnersWindows != nil {
+		if *update.MaxRunnersWindows < 0 {
+			return nil, fmt.Errorf("max_runners_windows must be >= 0")
+		}
+		cfg.MaxRunnersWindows = *update.MaxRunnersWindows
+		dotEnvUpdates["MAX_RUNNERS_WINDOWS"] = strconv.Itoa(*update.MaxRunnersWindows)
 	}
 
 	if update.MinRunners != nil {

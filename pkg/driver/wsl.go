@@ -46,6 +46,17 @@ func NewWSLDriver(executor CmdExecutor, store *InstanceStore, distroBase, baseTa
 // Backend returns "wsl2".
 func (w *WSLDriver) Backend() string { return KindWSL2 }
 
+// Supports reports whether WSL2 can serve the target platform and arch.
+func (w *WSLDriver) Supports(platform, arch string) bool {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	return p == "" || p == "linux"
+}
+
+// SupportedPlatforms returns the platforms WSL2 supports.
+func (w *WSLDriver) SupportedPlatforms() []string {
+	return []string{"linux"}
+}
+
 // ownDistro reports whether each runner gets its own imported distro.
 func (w *WSLDriver) ownDistro() bool { return w.baseTarball != "" }
 

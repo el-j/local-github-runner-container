@@ -28,6 +28,7 @@ model RunnerInfo {
   target_repo: string;
   target_arch: string;
   backend: string;
+  platform?: string;
   created_at?: string;
   job_id?: int64;
   run_id?: int64;
@@ -96,6 +97,9 @@ model FleetState {
   queued_jobs: QueuedJob[];
   busy_runners: int32;
   max_runners: int32;
+  max_runners_macos?: int32;
+  max_runners_windows?: int32;
+  platform_drivers?: Record<string>;
   free_slots: int32;
   repo_priority: string[];
   paused_repos: string[];
@@ -140,6 +144,8 @@ model SystemSettings {
   runner_arch?: string;
   min_runners?: int32;
   max_runners?: int32;
+  max_runners_macos?: int32;
+  max_runners_windows?: int32;
   runner_cpus?: int32;
   runner_memory?: string;
   poll_interval?: int32;

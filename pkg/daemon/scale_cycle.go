@@ -246,12 +246,24 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 		}
 		uncovered := len(queued) - activeByRepo[repo]
 		for _, job := range queued {
-			if len(active) >= s.cfg.MaxRunners || uncovered <= 0 {
+			if uncovered <= 0 {
 				break
 			}
 			if runnerServingJob(active, job) {
 				continue
 			}
+
+			jobPlatform := scheduling.JobPlatform(job.Labels)
+			targetArch := s.resolveJobArch(job, repo)
+			if !s.driverSupports(jobPlatform, targetArch) {
+				s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⏳ Job %s needs %s; no %s driver is configured", job.Name, scheduling.PlatformDisplayName(jobPlatform), scheduling.PlatformDisplayName(jobPlatform)))
+				continue
+			}
+
+			if s.isPlatformAtCapacity(active, jobPlatform) {
+				continue
+			}
+
 			info := s.spawnForJob(ctx, repo, job)
 			if info == nil {
 				continue
@@ -261,6 +273,60 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 		}
 	}
 	return active
+}
+
+// driverSupports reports whether the configured driver can serve the target platform and arch.
+func (s *Scaler) driverSupports(platform, targetArch string) bool {
+	if s.driver == nil {
+		return false
+	}
+	if p, ok := s.driver.(driver.PlatformProvider); ok {
+		return p.Supports(platform, targetArch)
+	}
+	return platform == scheduling.PlatformLinux
+}
+
+// isPlatformAtCapacity reports whether runners for the given platform have reached their capacity limit.
+func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string) bool {
+	switch platform {
+	case scheduling.PlatformMacOS:
+		maxMacOS := s.cfg.MaxRunnersMacOS
+		if maxMacOS <= 0 {
+			maxMacOS = 2
+		}
+		if maxMacOS > 2 {
+			maxMacOS = 2
+		}
+		count := 0
+		for _, r := range active {
+			if r.Platform == scheduling.PlatformMacOS {
+				count++
+			}
+		}
+		return count >= maxMacOS
+
+	case scheduling.PlatformWindows:
+		maxWindows := s.cfg.MaxRunnersWindows
+		if maxWindows <= 0 {
+			maxWindows = 2
+		}
+		count := 0
+		for _, r := range active {
+			if r.Platform == scheduling.PlatformWindows {
+				count++
+			}
+		}
+		return count >= maxWindows
+
+	default:
+		count := 0
+		for _, r := range active {
+			if r.Platform == "" || r.Platform == scheduling.PlatformLinux {
+				count++
+			}
+		}
+		return count >= s.cfg.MaxRunners
+	}
 }
 
 // policy is the scheduling configuration currently in effect.
@@ -314,6 +380,9 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 	if info == nil {
 		return nil
 	}
+	if info.Platform == "" {
+		info.Platform = scheduling.JobPlatform(job.Labels)
+	}
 	applyJob(info, job)
 	runURL := fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, job.RunID)
 	info.RunURL = &runURL
@@ -358,6 +427,15 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	return info
 }
 
+func sliceContains(list []string, item string) bool {
+	for _, s := range list {
+		if s == item {
+			return true
+		}
+	}
+	return false
+}
+
 // runnerSpec describes a new runner (without its registration token).
 func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJob) driver.RunnerSpec {
 	id := randomHex(3)
@@ -365,6 +443,7 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		ID:       id,
 		Name:     driver.ManualRunnerName(repo, targetArch, id),
 		Repo:     repo,
+		Platform: scheduling.PlatformLinux,
 		Arch:     targetArch,
 		Backend:  backend,
 		Labels:   []string{"self-hosted", "local", targetArch},
@@ -374,12 +453,23 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 	}
 	scope := repo + "_standby"
 	if job != nil {
+		spec.Platform = scheduling.JobPlatform(job.Labels)
 		spec.Name = driver.JobScopedRunnerName(repo, targetArch, job.RunID, job.ID, id)
 		spec.JobName = job.Name
 		spec.JobID = &job.ID
 		spec.RunID = &job.RunID
 		spec.WorkflowName = job.WorkflowName
-		spec.Labels = append(spec.Labels, job.Labels...)
+		if spec.Platform != scheduling.PlatformLinux {
+			spec.Labels = []string{"self-hosted", "local", spec.Platform, targetArch}
+		}
+		for _, l := range job.Labels {
+			if p := scheduling.PlatformForLabel(l); p != "" && p != spec.Platform {
+				continue
+			}
+			if !sliceContains(spec.Labels, l) {
+				spec.Labels = append(spec.Labels, l)
+			}
+		}
 		scope = fmt.Sprintf("%s_%s", repo, job.Name)
 	}
 	spec.CPUs, spec.MemoryMB = s.resolveSizing(spec.Labels)
@@ -389,6 +479,9 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 
 // applyJob copies a job's identity and progress onto the runner serving it.
 func applyJob(r *state.RunnerInfo, j state.QueuedJob) {
+	if r.Platform == "" {
+		r.Platform = scheduling.JobPlatform(j.Labels)
+	}
 	jobID, runID, jobName := j.ID, j.RunID, j.Name
 	r.JobID = &jobID
 	r.RunID = &runID
@@ -435,6 +528,12 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 		if remote, _ := s.providerMgr.FetchAllRemoteRunners(ctx); len(remote) > 0 {
 			fleet = provider.MergeRunners(active, remote)
 		}
+	}
+	if s.cfg != nil {
+		s.state.SetPlatformLimits(s.cfg.MaxRunnersMacOS, s.cfg.MaxRunnersWindows)
+	}
+	if r, ok := s.driver.(*driver.Router); ok {
+		s.state.SetPlatformDrivers(r.PlatformDrivers())
 	}
 	s.state.UpdateFleet(fleet, reconciled)
 }

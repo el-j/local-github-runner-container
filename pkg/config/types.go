@@ -18,6 +18,8 @@ type Config struct {
 	HostCacheDir                  string
 	MinRunners                    int
 	MaxRunners                    int
+	MaxRunnersMacOS               int
+	MaxRunnersWindows             int
 	PollInterval                  int
 	RateLimitRefreshInterval      int
 	ActionsBillingRefreshInterval int

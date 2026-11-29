@@ -447,6 +447,8 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
 | `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
+| `MAX_RUNNERS_MACOS` | Maximum concurrent macOS VM runners (hard-capped at 2 per Apple Virtualization framework limit) | `2` |
+| `MAX_RUNNERS_WINDOWS` | Maximum concurrent Windows VM runners | `2` |
 | `POLL_INTERVAL` | Queue check interval in seconds | `10` |
 | `DISCOVERY_INTERVAL` | Auto-discovery refresh interval in seconds | `900` |
 | `RATE_LIMIT_REFRESH_INTERVAL` | How often (seconds) to re-read the GitHub API quota from `/rate_limit`, which costs no quota; every API response also updates it | `60` |

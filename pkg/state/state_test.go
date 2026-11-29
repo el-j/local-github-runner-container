@@ -130,3 +130,17 @@ func TestState_RemoveRunners(t *testing.T) {
 		t.Fatalf("expected 1 runner (r-4) after removing r-3, got %d", len(st.GetSnapshot().Runners))
 	}
 }
+
+func TestState_PlatformLimitsAndDrivers(t *testing.T) {
+	st := NewState(4, "1.0.0", nil)
+	st.SetPlatformLimits(1, 3)
+	st.SetPlatformDrivers(map[string]string{"macos": "tart", "windows": "utm"})
+
+	snap := st.GetSnapshot()
+	if snap.MaxRunnersMacOS != 1 || snap.MaxRunnersWindows != 3 {
+		t.Fatalf("expected platform limits 1 and 3, got %d and %d", snap.MaxRunnersMacOS, snap.MaxRunnersWindows)
+	}
+	if snap.PlatformDrivers["macos"] != "tart" || snap.PlatformDrivers["windows"] != "utm" {
+		t.Fatalf("expected platform drivers, got %+v", snap.PlatformDrivers)
+	}
+}

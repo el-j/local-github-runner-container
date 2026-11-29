@@ -88,12 +88,76 @@ func TestSize(t *testing.T) {
 
 func TestPlan(t *testing.T) {
 	d := Plan(Policy{AutoRouteVM: true, VMTriggerLabels: triggers}, Job{Name: "browser tests", Labels: []string{"arm64", "large"}})
-	want := Decision{Backend: "orbstack", Arch: "arm64", Trigger: "name:browser", CPUs: 4, MemoryMiB: 8192}
+	want := Decision{Backend: "orbstack", Platform: "linux", Arch: "arm64", Trigger: "name:browser", CPUs: 4, MemoryMiB: 8192}
 	if d != want || !d.RequiresVM() {
 		t.Fatalf("got %+v, want %+v", d, want)
 	}
 	if (Decision{Backend: "docker"}).RequiresVM() {
 		t.Fatal("docker must not require a VM")
+	}
+
+	dMac := Plan(Policy{AutoRouteVM: true}, Job{Name: "build-mac", Labels: []string{"macos", "arm64"}})
+	if dMac.Platform != PlatformMacOS {
+		t.Fatalf("expected macos platform, got %s", dMac.Platform)
+	}
+}
+
+func TestPlatform(t *testing.T) {
+	cases := []struct {
+		labels []string
+		want   string
+	}{
+		{nil, PlatformLinux},
+		{[]string{}, PlatformLinux},
+		{[]string{"self-hosted"}, PlatformLinux},
+		{[]string{"self-hosted", "local"}, PlatformLinux},
+		{[]string{"linux"}, PlatformLinux},
+		{[]string{"linux-arm64"}, PlatformLinux},
+		{[]string{"LINUX"}, PlatformLinux},
+		{[]string{"macos"}, PlatformMacOS},
+		{[]string{"MACOS"}, PlatformMacOS},
+		{[]string{"osx"}, PlatformMacOS},
+		{[]string{"darwin"}, PlatformMacOS},
+		{[]string{"macos-14"}, PlatformMacOS},
+		{[]string{"windows"}, PlatformWindows},
+		{[]string{"win"}, PlatformWindows},
+		{[]string{"windows-latest"}, PlatformWindows},
+		{[]string{"WIN"}, PlatformWindows},
+		{[]string{"self-hosted", "local", "macos", "arm64"}, PlatformMacOS},
+		{[]string{"self-hosted", "local", "windows", "x64"}, PlatformWindows},
+	}
+	for _, c := range cases {
+		if got := JobPlatform(c.labels); got != c.want {
+			t.Errorf("JobPlatform(%v) = %q, want %q", c.labels, got, c.want)
+		}
+	}
+}
+
+func TestPlatformForLabelAndIsPlatformLabel(t *testing.T) {
+	if !IsPlatformLabel("macos") || !IsPlatformLabel("windows") || !IsPlatformLabel("linux") || !IsPlatformLabel("darwin") || !IsPlatformLabel("win") || !IsPlatformLabel("osx") {
+		t.Error("expected true for platform labels")
+	}
+	if IsPlatformLabel("self-hosted") || IsPlatformLabel("arm64") || IsPlatformLabel("vm") {
+		t.Error("expected false for non-platform labels")
+	}
+	if got := PlatformForLabel("unknown"); got != "" {
+		t.Errorf("expected empty for unknown label, got %s", got)
+	}
+}
+
+func TestPlatformDisplayName(t *testing.T) {
+	cases := map[string]string{
+		"macos":   "macOS",
+		"MACOS":   "macOS",
+		"windows": "Windows",
+		"win":     "Windows",
+		"linux":   "Linux",
+		"freebsd": "freebsd",
+	}
+	for in, want := range cases {
+		if got := PlatformDisplayName(in); got != want {
+			t.Errorf("PlatformDisplayName(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

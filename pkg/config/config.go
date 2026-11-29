@@ -74,6 +74,8 @@ func loadRunnerSettings(env EnvLookup, cfg *Config) error {
 	cfg.HostCacheDir = opts.hostCache
 	cfg.MinRunners = opts.minRunners
 	cfg.MaxRunners = opts.maxRunners
+	cfg.MaxRunnersMacOS = opts.maxRunnersMacOS
+	cfg.MaxRunnersWindows = opts.maxRunnersWindows
 	cfg.BusyTimeoutSeconds = opts.busyTimeout
 	cfg.CleanupOnShutdown = opts.cleanup
 	cfg.NativeArchOverride = opts.nativeArchOverride
