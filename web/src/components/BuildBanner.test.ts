@@ -81,7 +81,7 @@ describe("describeBuild", () => {
   it("reports success", () => {
     const v = describeBuild(progress({ status: "ready", progress_pct: 100 }));
     expect(v.tone).toBe("ok");
-    expect(v.text).toContain("up to date");
+    expect(v.text).toBe("✓ Runner images built");
   });
 
   it("falls back to the step text for builds without items", () => {
@@ -102,6 +102,11 @@ describe("retryRequest", () => {
     expect(r.items).toHaveLength(2);
     expect(r.items![0]).toEqual(items[1]);
     expect(r.trigger).toBe("manual");
+  });
+
+  it("retries every item when current_index is absent", () => {
+    const r = retryRequest(progress({ current_index: undefined }));
+    expect(r.items).toHaveLength(2);
   });
 
   it("falls back to target/arch without items", () => {
@@ -195,5 +200,81 @@ describe("BuildBanner", () => {
     expect($("build-banner").hidden).toBe(false);
     await vi.advanceTimersByTimeAsync(5000);
     expect($("build-banner").hidden).toBe(true);
+  });
+
+  it("keeps showing a new build that arrives before the success banner hides", async () => {
+    stubFetch(() => jsonResponse({ vm_images: [], container_images: [], all_ready: true }));
+    const b = new BuildBanner(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    b.handleProgress(progress({ status: "ready" }));
+    b.handleProgress(progress());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect($("build-banner").hidden).toBe(false);
+    expect($("build-banner").dataset.tone).toBe("progress");
+  });
+
+  it("stays hidden when the status request fails", async () => {
+    stubFetch(() => jsonResponse({}, { ok: false, status: 500 }));
+    new BuildBanner(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect($("build-banner").hidden).toBe(true);
+  });
+
+  it("warns when requests throw", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => Promise.reject(new Error("offline")));
+    const b = new BuildBanner(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("Failed loading build status:", expect.any(Error));
+    b.handleProgress(progress({ status: "failed", error: "x" }));
+    $("build-banner-cancel").click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("Cancel build error:", expect.any(Error));
+    $("build-banner-retry").click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warn).toHaveBeenCalledWith("Retry build error:", expect.any(Error));
+  });
+
+  it("does not retry before any build is known", async () => {
+    const f = stubFetch(() =>
+      jsonResponse({ vm_images: [], container_images: [], all_ready: true }),
+    );
+    new BuildBanner(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    $("build-banner-retry").click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.mock.calls.some((c) => c[0] === "/api/actions/build-image")).toBe(false);
+  });
+
+  it("tolerates a missing or partial DOM", async () => {
+    stubFetch(() => jsonResponse({ vm_images: [], container_images: [], all_ready: true }));
+    for (const id of [
+      "build-banner-text",
+      "build-banner-cancel",
+      "build-banner-retry",
+      "build-banner-details",
+    ]) {
+      document.getElementById(id)?.remove();
+    }
+    const partial = new BuildBanner(() => {});
+    partial.handleProgress(progress());
+    expect($("build-banner").hidden).toBe(false);
+
+    document.getElementById("build-banner")?.remove();
+    const none = new BuildBanner(() => {});
+    expect(() => none.handleProgress(progress({ status: "ready" }))).not.toThrow();
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+});
+
+describe("describeBuild edge cases", () => {
+  it("reports a failure without items or error text", () => {
+    const v = describeBuild(progress({ status: "failed", items: undefined, error: undefined }));
+    expect(v).toEqual({ tone: "error", text: "⚠ Build failed: unknown error", jobsWaiting: false });
+  });
+
+  it("defaults a missing current_index to the first item", () => {
+    const v = describeBuild(progress({ current_index: undefined }));
+    expect(v.text).toContain("1 of 2");
   });
 });

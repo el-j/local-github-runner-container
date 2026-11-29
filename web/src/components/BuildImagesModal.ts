@@ -196,7 +196,9 @@ export class BuildImagesModal {
       return `
       <div class="glass-panel" style="padding: 12px 14px; border-left: 3px solid var(--border-subtle); opacity: 0.7;">
         <span class="font-mono" style="font-weight: 600; font-size: 13px;">${img.name}</span>
-        <div class="font-mono" style="font-size: 11px; margin-top: 4px;">Not available — OrbStack not installed</div>
+        <div class="font-mono" style="font-size: 11px; margin-top: 4px;">${
+          isVm ? "Not available — OrbStack or the host bridge is not reachable" : "Not available — Docker is not reachable"
+        }</div>
       </div>`;
     }
 

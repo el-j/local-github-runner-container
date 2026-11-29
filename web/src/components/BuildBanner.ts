@@ -58,7 +58,7 @@ export function describeBuild(p: ImageBuildProgress | null): BannerView {
       jobsWaiting,
     };
   }
-  return { tone: "ok", text: "✓ All runner images up to date", jobsWaiting: false };
+  return { tone: "ok", text: "✓ Runner images built", jobsWaiting: false };
 }
 
 /**
@@ -134,8 +134,9 @@ export class BuildBanner {
     if (this.btnCancel) this.btnCancel.hidden = v.tone !== "progress";
     if (this.btnRetry) this.btnRetry.hidden = v.tone !== "error";
     if (v.tone === "ok") {
+      const el = this.el;
       this.hideTimer = window.setTimeout(() => {
-        if (this.el) this.el.hidden = true;
+        el.hidden = true;
         this.hideTimer = null;
       }, OK_HIDE_MS);
     }

@@ -86,7 +86,7 @@ Golden VMs are OrbStack-only, but run-zero must work fully without OrbStack.
 - New VM status **`unavailable`**: used when `orbctl` can't be run locally and the bridge
   can't be reached or itself has no `orbctl`. The bridge's own inspector returns it as well.
 - `unavailable` images are never queued by the reconcile, don't count against `all_ready`, and
-  the modal/badge show them as "Not available — OrbStack not installed" (neutral, not an error).
+  the modal/badge show them as "Not available — OrbStack or the host bridge is not reachable" (neutral, not an error); runner images report `unavailable` too when Docker cannot be reached.
 - Container images are unaffected: they only need Docker, so a Docker-only host gets the
   full background build plus staleness behaviour.
 - `make start` keeps working without OrbStack: it never calls `build-vm-base` (the existing
@@ -99,7 +99,7 @@ Golden VMs are OrbStack-only, but run-zero must work fully without OrbStack.
   ```
   ⟳ Preparing runner images — 2 of 4: golden VM amd64 · Installing Node via nvm… 41%   [Details] [Cancel]
   ⚠ Build failed: golden VM amd64 — orbctl create timed out                            [Details] [Retry]
-  ✓ All runner images up to date                                       (auto-hides after a few seconds)
+  ✓ Runner images built                                                (auto-hides after a few seconds)
   ```
 
 - [Details] opens the existing `BuildImagesModal` (live log, step, %). The banner listens to the same `build_progress` SSE events and needs a queue/plan field so it can show "2 of 4".

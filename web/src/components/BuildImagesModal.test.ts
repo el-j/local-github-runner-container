@@ -105,14 +105,20 @@ describe("BuildImagesModal unavailable VMs", () => {
       jsonResponse(
         status({
           vm_images: [img({ kind: "orbstack-vm", name: "vm-a", status: "unavailable" })],
-          container_images: [img({ name: "c1" }), img({ name: "c2", status: "stale" })],
+          container_images: [
+            img({ name: "c1" }),
+            img({ name: "c2", status: "stale" }),
+            img({ name: "c3", status: "unavailable" }),
+          ],
           all_ready: false,
         }),
       ),
     );
     make();
     await tick();
-    expect($("images-status-grid").innerHTML).toContain("Not available — OrbStack not installed");
+    const grid = $("images-status-grid").innerHTML;
+    expect(grid).toContain("Not available — OrbStack or the host bridge is not reachable");
+    expect(grid).toContain("Not available — Docker is not reachable");
     expect($("badge-images-status").textContent).toBe("1/2");
   });
 });
