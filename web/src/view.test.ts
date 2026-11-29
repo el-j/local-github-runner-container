@@ -3,8 +3,21 @@ import { mountDashboard } from "../test/helpers";
 import { dom, initDom } from "./dom";
 import { toggleSort, updateSortHeaderIndicators } from "./sorting";
 import { filterStorageKeys, state } from "./state";
-import { appendLog, applyTerminalHeight, clampTerminalHeight, initTerminalSplitter, toggleTerminal } from "./terminal";
-import { restoreTabFilters, setActiveTab, setGroupingMode, setViewMode, toggleGitHubHosted } from "./view";
+import {
+  appendLog,
+  applyTerminalHeight,
+  clampTerminalHeight,
+  initTerminalSplitter,
+  toggleTerminal,
+} from "./terminal";
+import {
+  restoreTabFilters,
+  setActiveTab,
+  setGroupingMode,
+  setViewMode,
+  toggleGitHubHosted,
+  toggleGroupByProject,
+} from "./view";
 
 beforeEach(() => {
   mountDashboard();
@@ -182,6 +195,26 @@ describe("view", () => {
     removeIds("grouping-mode-runs");
     setGroupingMode("runs");
     expect(state.currentGroupingMode).toBe("runs");
+  });
+
+  it("toggleGroupByProject flips project grouping without touching the Jobs/Runs mode", () => {
+    setGroupingMode("runs");
+    state.groupByProject = false;
+    toggleGroupByProject();
+    expect(state.groupByProject).toBe(true);
+    expect(state.currentGroupingMode).toBe("runs");
+    expect(dom.groupByProjectToggle!.classList.contains("active")).toBe(true);
+    expect(dom.groupByProjectToggle!.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("runzero_group_by_project")).toBe("true");
+
+    toggleGroupByProject();
+    expect(state.groupByProject).toBe(false);
+    expect(dom.groupByProjectToggle!.classList.contains("active")).toBe(false);
+    expect(localStorage.getItem("runzero_group_by_project")).toBe("false");
+
+    removeIds("group-by-project-toggle");
+    toggleGroupByProject();
+    expect(state.groupByProject).toBe(true);
   });
 
   it("toggleGitHubHosted toggles state and updates button", () => {

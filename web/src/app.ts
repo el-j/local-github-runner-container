@@ -8,7 +8,13 @@ import { hooks } from "./hooks";
 import { state } from "./state";
 import { loadInitialLogs, startStreams } from "./stream";
 import { setConnectionStatus } from "./ui";
-import { restoreTabFilters, setActiveTab, setViewMode } from "./view";
+import {
+  restoreTabFilters,
+  setActiveTab,
+  setGroupingMode,
+  setViewMode,
+  syncGroupByProjectButton,
+} from "./view";
 
 /** Renders the shell, binds handlers, performs the initial data loads and starts live updates. */
 export async function startApp(): Promise<void> {
@@ -20,6 +26,8 @@ export async function startApp(): Promise<void> {
   restoreTabFilters();
   initHandlers();
   setViewMode(state.currentViewMode);
+  setGroupingMode(state.currentGroupingMode);
+  syncGroupByProjectButton();
   setActiveTab(state.currentTab);
   setConnectionStatus("connecting", "CONNECTING...");
 

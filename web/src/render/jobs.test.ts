@@ -305,3 +305,30 @@ describe("renderCompletedJobs output", () => {
     state.showGitHubHosted = false;
   });
 });
+
+describe("renderCompletedJobs by project", () => {
+  const jobs = () => [
+    completed({ id: 1, run_id: 1, repo: "o/zeta", name: "z1" }),
+    completed({ id: 2, run_id: 2, repo: "o/alpha", name: "a1" }),
+    completed({ id: 3, run_id: 1, repo: "o/zeta", name: "z2" }),
+  ];
+
+  it("sections history cards and table rows by project in jobs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "jobs";
+    renderCompletedJobs(jobs());
+    const sections = [...dom.jobsList!.querySelectorAll<HTMLElement>(".project-group")];
+    expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta"]);
+    expect(sections[1].querySelectorAll("article")).toHaveLength(2);
+    expect(dom.jobsTableBody!.querySelectorAll(".project-group-row")).toHaveLength(2);
+  });
+
+  it("keeps run groups inside each project in runs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "runs";
+    renderCompletedJobs(jobs());
+    const zeta = dom.jobsList!.querySelector('.project-group[data-repo="o/zeta"]')!;
+    expect(zeta.querySelectorAll(".run-group-card")).toHaveLength(1);
+    expect(dom.jobsTableBody!.querySelectorAll(".project-group-row")).toHaveLength(2);
+  });
+});

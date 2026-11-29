@@ -9,6 +9,7 @@ import {
   normalizeFilter,
 } from "../format";
 import { jobLinkHtml, progressHtml, runLinkHtml } from "./runRef";
+import { projectCardsHtml, projectTableHtml } from "./projects";
 import { state } from "../state";
 import { isVmBackend } from "./backend";
 
@@ -231,6 +232,36 @@ function runnerRowHtml(r: RunnerInfo): string {
         `;
 }
 
+/** The runner's project (repo); idle runners have none. */
+const repoOf = (r: RunnerInfo) => r.target_repo;
+
+/** Runner cards for a list, grouped by run in runs mode. */
+function runnerCards(runners: RunnerInfo[]): string {
+  if (state.currentGroupingMode !== "runs") return runners.map(runnerCardHtml).join("");
+  return groupRunnersByRun(runners)
+    .map(
+      (g) => `
+          <div class="runner-run-group" data-run-id="${g.runId ?? ""}">
+            ${runGroupHeaderHtml(g)}
+            <div class="runner-run-group-cards">${g.runners.map(runnerCardHtml).join("")}</div>
+          </div>`,
+    )
+    .join("");
+}
+
+/** Runner table rows for a list, with a header row per run in runs mode. */
+function runnerRows(runners: RunnerInfo[]): string {
+  if (state.currentGroupingMode !== "runs") return runners.map(runnerRowHtml).join("");
+  return groupRunnersByRun(runners)
+    .map(
+      (g) => `
+          <tr class="runner-run-group-row" data-run-id="${g.runId ?? ""}">
+            <td colspan="8">${runGroupHeaderHtml(g)}</td>
+          </tr>${g.runners.map(runnerRowHtml).join("")}`,
+    )
+    .join("");
+}
+
 /**
  * Renders the runner fleet as cards and table rows (with filters, sorting, GitHub links and progress) and binds the per-runner buttons.
  */
@@ -318,18 +349,13 @@ export function renderRunners(runners: RunnerInfo[]) {
   // 1. Render Cards View
   if (runnersGrid) {
     runnersGrid.classList.toggle("hidden", !hasFilteredRunners);
-    runnersGrid.innerHTML =
-      state.currentGroupingMode === "runs"
-        ? groupRunnersByRun(filteredRunners)
-            .map(
-              (g) => `
-          <div class="runner-run-group" data-run-id="${g.runId ?? ""}">
-            ${runGroupHeaderHtml(g)}
-            <div class="runner-run-group-cards">${g.runners.map(runnerCardHtml).join("")}</div>
-          </div>`,
-            )
-            .join("")
-        : filteredRunners.map(runnerCardHtml).join("");
+    runnersGrid.innerHTML = projectCardsHtml(
+      filteredRunners,
+      repoOf,
+      runnerCards,
+      "runner",
+      "runner-run-group-cards",
+    );
   }
 
   // 2. Render Table View
@@ -365,17 +391,13 @@ export function renderRunners(runners: RunnerInfo[]) {
   }
 
   if (runnersTableBody) {
-    runnersTableBody.innerHTML =
-      state.currentGroupingMode === "runs"
-        ? groupRunnersByRun(filteredRunnersForTable)
-            .map(
-              (g) => `
-          <tr class="runner-run-group-row" data-run-id="${g.runId ?? ""}">
-            <td colspan="8">${runGroupHeaderHtml(g)}</td>
-          </tr>${g.runners.map(runnerRowHtml).join("")}`,
-            )
-            .join("")
-        : filteredRunnersForTable.map(runnerRowHtml).join("");
+    runnersTableBody.innerHTML = projectTableHtml(
+      filteredRunnersForTable,
+      repoOf,
+      runnerRows,
+      "runner",
+      8,
+    );
   }
 
   // Attach stop handlers across both cards and table

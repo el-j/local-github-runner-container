@@ -42,6 +42,7 @@ function queryDom() {
     tabActionsRepos: document.getElementById("tab-actions-repos"),
     groupingModeRuns: document.getElementById("grouping-mode-runs"),
     groupingModeJobs: document.getElementById("grouping-mode-jobs"),
+    groupByProjectToggle: document.getElementById("group-by-project-toggle"),
     btnToggleGithubHosted: document.getElementById("btn-toggle-github-hosted"),
     viewModeCards: document.getElementById("view-mode-cards"),
     viewModeTable: document.getElementById("view-mode-table"),

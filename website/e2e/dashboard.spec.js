@@ -148,6 +148,47 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
     await expect(last).toBeInViewport();
   });
 
+  // The "By project" toggle sections the lists by repo, on top of either Jobs or Runs mode.
+  test("by-project grouping works with both the Jobs and Runs modes and survives a reload", async ({ page }) => {
+    const runner = (id, repo, runId) => ({ id, name: id, status: "busy", target_repo: repo, run_id: runId, backend: "docker", target_arch: "amd64" });
+    await page.route("**/api/fleet", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          runners: [runner("r1", "el-j/zeta", 1), runner("r2", "el-j/alpha", 2), runner("r3", "el-j/zeta", 3)],
+          queued_jobs: [],
+          completed_jobs: [],
+          repo_priority: [],
+          paused_repos: [],
+          max_runners: 4,
+        }),
+      });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("http://127.0.0.1:49505/");
+    const grid = page.locator("#runners-grid");
+    await expect(grid.locator(".runner-card")).toHaveCount(3);
+    await expect(grid.locator(".project-group")).toHaveCount(0);
+
+    await page.locator("#group-by-project-toggle").click();
+    await expect(page.locator("#group-by-project-toggle")).toHaveAttribute("aria-pressed", "true");
+    const sections = grid.locator(".project-group");
+    await expect(sections).toHaveCount(2);
+    await expect(sections.nth(0)).toHaveAttribute("data-repo", "el-j/alpha");
+    await expect(sections.nth(1).locator(".runner-card")).toHaveCount(2);
+    await expect(page.locator("#grouping-mode-jobs")).toHaveClass(/active/);
+
+    await page.locator("#grouping-mode-runs").click();
+    await expect(sections).toHaveCount(2);
+    await expect(sections.nth(1).locator(".runner-run-group")).toHaveCount(2);
+
+    await page.reload();
+    await expect(page.locator("#group-by-project-toggle")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#grouping-mode-runs")).toHaveClass(/active/);
+    await expect(grid.locator(".project-group")).toHaveCount(2);
+  });
+
   test("drawer behaves as inline panel on desktop and keeps workspace visible", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("http://127.0.0.1:49505/");
