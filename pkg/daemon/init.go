@@ -136,5 +136,5 @@ func reaperTimeouts(cfg *config.Config) reaper.Timeouts {
 }
 
 func initSettings(cfg *config.Config) *settings.Manager {
-	return settings.NewManager(cfg, ".env")
+	return settings.NewManager(cfg, config.SettingsOverridesPath())
 }

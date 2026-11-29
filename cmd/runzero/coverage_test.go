@@ -45,6 +45,10 @@ func TestRun_DispatchAndDaemonSuccess(t *testing.T) {
 	dir := t.TempDir()
 	env := filepath.Join(dir, ".env")
 	_ = os.WriteFile(env, []byte("DASHBOARD_HOST=127.0.0.1\nDASHBOARD_PORT=0\n"), 0o644)
+	// A setting saved from the dashboard is announced at startup (#140).
+	t.Setenv("RUNZERO_STATE_DIR", filepath.Join(dir, "state"))
+	_ = os.MkdirAll(filepath.Join(dir, "state"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "state", "settings-overrides.env"), []byte("MIN_RUNNERS=0\n"), 0o600)
 	go func() {
 		time.Sleep(700 * time.Millisecond)
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
@@ -52,6 +56,9 @@ func TestRun_DispatchAndDaemonSuccess(t *testing.T) {
 	t.Chdir(dir)
 	if code := run([]string{"-config", env}, &o, &e); code != 0 {
 		t.Fatalf("got %d: %s", code, e.String())
+	}
+	if !strings.Contains(o.String(), "override the environment: MIN_RUNNERS") {
+		t.Errorf("startup did not announce dashboard overrides: %q", o.String())
 	}
 }
 
@@ -261,5 +268,51 @@ func TestRunBuildVMBase_HonorsStateDir(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".runzero-state", "runzero-vm-base-arm64.runner-version")); err == nil {
 		t.Error("stamp must not be written to ./.runzero-state when RUNZERO_STATE_DIR is set")
+	}
+}
+
+// #140: dashboard overrides (state dir) win over the environment and .env.
+func TestLoadEnv_DashboardOverridesWin(t *testing.T) {
+	dir := t.TempDir()
+	envFile := filepath.Join(dir, ".env")
+	_ = os.WriteFile(envFile, []byte("MAX_RUNNERS=2\nMIN_RUNNERS=1\n"), 0o644)
+	stateDir := filepath.Join(dir, "state")
+	t.Setenv("RUNZERO_STATE_DIR", stateDir)
+	t.Setenv("MAX_RUNNERS", "3")
+
+	env, applied, err := loadEnv(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := env.Lookup("MAX_RUNNERS"); v != "3" || len(applied) != 0 {
+		t.Errorf("without overrides: MAX_RUNNERS=%q applied=%v", v, applied)
+	}
+
+	_ = os.MkdirAll(stateDir, 0o755)
+	_ = os.WriteFile(filepath.Join(stateDir, "settings-overrides.env"), []byte("MAX_RUNNERS=5\n"), 0o600)
+	env, applied, err = loadEnv(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := env.Lookup("MAX_RUNNERS"); v != "5" {
+		t.Errorf("override must win, got MAX_RUNNERS=%q", v)
+	}
+	if v, _ := env.Lookup("MIN_RUNNERS"); v != "1" {
+		t.Errorf(".env still fills the rest, got MIN_RUNNERS=%q", v)
+	}
+	if len(applied) != 1 || applied[0] != "MAX_RUNNERS" {
+		t.Errorf("applied %v", applied)
+	}
+}
+
+func TestLoadEnv_Errors(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, err := loadEnv(dir); err == nil {
+		t.Error("expected error when the .env path is a directory")
+	}
+	t.Setenv("RUNZERO_STATE_DIR", t.TempDir())
+	_ = os.Mkdir(filepath.Join(os.Getenv("RUNZERO_STATE_DIR"), "settings-overrides.env"), 0o755)
+	if _, _, err := loadEnv(filepath.Join(dir, "missing.env")); err == nil {
+		t.Error("expected error when the overrides file is unreadable")
 	}
 }

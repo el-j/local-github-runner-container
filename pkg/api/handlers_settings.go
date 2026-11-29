@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/el-j/run-zero/pkg/config"
@@ -73,8 +74,14 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			_ = settings.UpdateDotEnv(".env", envUp)
-			st.AppendLog("[Go Engine] ⚙️ Updated runtime system settings (.env updated).")
+			// Saved in the persistent state dir (not ./.env, which in the container
+			// is thrown away on restart); loaded over the environment at startup.
+			if err := settings.UpdateDotEnv(config.SettingsOverridesPath(), envUp); err != nil {
+				st.AppendLog(fmt.Sprintf("[Go Engine] ⚠️ Settings applied but not saved: %v", err))
+				writeError(w, http.StatusInternalServerError, "Settings applied but could not be saved (lost on restart): "+err.Error())
+				return
+			}
+			st.AppendLog("[Go Engine] ⚙️ Updated runtime system settings (saved to " + config.SettingsOverridesPath() + ").")
 			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": "Settings updated successfully"})
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
