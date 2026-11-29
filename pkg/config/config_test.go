@@ -35,6 +35,12 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if cfg.MaxRunners != 4 {
 		t.Errorf("expected MaxRunners 4, got %d", cfg.MaxRunners)
 	}
+	if cfg.MaxRunnersMacOS != 2 {
+		t.Errorf("expected MaxRunnersMacOS 2, got %d", cfg.MaxRunnersMacOS)
+	}
+	if cfg.MaxRunnersWindows != 2 {
+		t.Errorf("expected MaxRunnersWindows 2, got %d", cfg.MaxRunnersWindows)
+	}
 	if cfg.PollInterval != 10 {
 		t.Errorf("expected PollInterval 10, got %d", cfg.PollInterval)
 	}

@@ -17,7 +17,20 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 	if p.MaxRunners != nil {
 		st.SetMaxRunners(*p.MaxRunners)
 	}
+	if p.MaxRunnersMacOS != nil || p.MaxRunnersWindows != nil {
+		mac := cfg.MaxRunnersMacOS
+		if p.MaxRunnersMacOS != nil {
+			mac = *p.MaxRunnersMacOS
+		}
+		win := cfg.MaxRunnersWindows
+		if p.MaxRunnersWindows != nil {
+			win = *p.MaxRunnersWindows
+		}
+		st.SetPlatformLimits(mac, win)
+	}
 	applyInt(u, "MAX_RUNNERS", &cfg.MaxRunners, p.MaxRunners)
+	applyInt(u, "MAX_RUNNERS_MACOS", &cfg.MaxRunnersMacOS, p.MaxRunnersMacOS)
+	applyInt(u, "MAX_RUNNERS_WINDOWS", &cfg.MaxRunnersWindows, p.MaxRunnersWindows)
 	applyInt(u, "MIN_RUNNERS", &cfg.MinRunners, p.MinRunners)
 	if p.RunnerCPUs != nil && *p.RunnerCPUs >= 1 {
 		applyInt(u, "RUNNER_CPUS", &cfg.RunnerCPUs, p.RunnerCPUs)
@@ -55,6 +68,12 @@ func validateSettings(maxRunners int, p *SettingsPayload) error {
 	}
 	if p.PollInterval != nil && (*p.PollInterval < 1 || *p.PollInterval > 3600) {
 		return fmt.Errorf("poll_interval must be between 1 and 3600")
+	}
+	if p.MaxRunnersMacOS != nil && (*p.MaxRunnersMacOS < 0 || *p.MaxRunnersMacOS > 2) {
+		return fmt.Errorf("max_runners_macos must be between 0 and 2")
+	}
+	if p.MaxRunnersWindows != nil && *p.MaxRunnersWindows < 0 {
+		return fmt.Errorf("max_runners_windows must be >= 0")
 	}
 	return nil
 }

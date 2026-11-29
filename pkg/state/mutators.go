@@ -66,6 +66,28 @@ func (s *State) SetMaxRunners(max int) {
 	s.broker.Broadcast(Event{Type: "state", Data: s.GetSnapshot()})
 }
 
+// SetPlatformLimits updates the configured capacity limits for non-Linux platforms.
+func (s *State) SetPlatformLimits(maxMacOS, maxWindows int) {
+	s.mu.Lock()
+	s.maxRunnersMacOS = maxMacOS
+	s.maxRunnersWindows = maxWindows
+	s.mu.Unlock()
+
+	s.broker.Broadcast(Event{Type: "state", Data: s.GetSnapshot()})
+}
+
+// SetPlatformDrivers updates the mapping of configured platform drivers.
+func (s *State) SetPlatformDrivers(drivers map[string]string) {
+	s.mu.Lock()
+	s.platformDrivers = make(map[string]string, len(drivers))
+	for k, v := range drivers {
+		s.platformDrivers[k] = v
+	}
+	s.mu.Unlock()
+
+	s.broker.Broadcast(Event{Type: "state", Data: s.GetSnapshot()})
+}
+
 // SetRateLimit sets the remaining and limit counts for GitHub API calls.
 func (s *State) SetRateLimit(remaining *int, limit *int) {
 	s.mu.Lock()

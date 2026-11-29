@@ -34,6 +34,8 @@ export class SettingsPanelComponent {
   private async save(formData: FormData) {
     const payload: SystemSettings = {
       max_runners: parseInt(formData.get("max_runners") as string, 10),
+      max_runners_macos: parseInt(formData.get("max_runners_macos") as string, 10),
+      max_runners_windows: parseInt(formData.get("max_runners_windows") as string, 10),
       min_runners: parseInt(formData.get("min_runners") as string, 10),
       runner_cpus: parseInt(formData.get("runner_cpus") as string, 10),
       runner_memory: formData.get("runner_memory") as string,
@@ -103,6 +105,22 @@ export class SettingsPanelComponent {
                   ${liveBadge}
                 </div>
                 <input type="number" name="max_runners" class="glass-panel mono" style="padding: 0.5rem; background: var(--bg-surface-elevated); color: var(--text-main); border: 1px solid var(--border-subtle);" value="${s.max_runners ?? 3}" min="1" max="64" required />
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">MAX MACOS RUNNERS (MAX 2)</label>
+                  ${liveBadge}
+                </div>
+                <input type="number" name="max_runners_macos" class="glass-panel mono" style="padding: 0.5rem; background: var(--bg-surface-elevated); color: var(--text-main); border: 1px solid var(--border-subtle);" value="${s.max_runners_macos ?? 2}" min="0" max="2" required />
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">MAX WINDOWS RUNNERS</label>
+                  ${liveBadge}
+                </div>
+                <input type="number" name="max_runners_windows" class="glass-panel mono" style="padding: 0.5rem; background: var(--bg-surface-elevated); color: var(--text-main); border: 1px solid var(--border-subtle);" value="${s.max_runners_windows ?? 2}" min="0" max="64" required />
               </div>
 
               <div style="display: flex; flex-direction: column; gap: 0.4rem;">

@@ -18,6 +18,7 @@ import (
 	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/provider"
 	"github.com/el-j/run-zero/pkg/reaper"
+	"github.com/el-j/run-zero/pkg/scheduling"
 	"github.com/el-j/run-zero/pkg/sizing"
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -1065,5 +1066,218 @@ func TestReaperTimeouts_AppliesBusyTimeout(t *testing.T) {
 	}
 	if got := reaperTimeouts(&config.Config{}).BusySeconds; got != reaper.DefaultTimeouts().BusySeconds {
 		t.Errorf("BusySeconds without config = %d, want default", got)
+	}
+}
+
+type mockPlatformDriver struct {
+	mockDriver
+	platforms map[string]bool
+}
+
+func (m *mockPlatformDriver) Supports(platform, arch string) bool {
+	return m.platforms[platform]
+}
+
+func (m *mockPlatformDriver) SupportedPlatforms() []string {
+	var list []string
+	for p := range m.platforms {
+		list = append(list, p)
+	}
+	return list
+}
+
+func TestScaleUp_JobsForUnsupportedPlatformWaitAndLog(t *testing.T) {
+	drv := &mockDriver{} // only supports linux
+	cfg := baseCfg("o/a")
+	_, gh := newFakeGH(t, map[string]string{
+		"/repos/o/a/actions/runners/registration-token": `{"token":"tok"}`,
+	})
+	s, st := newTestScaler(t, cfg, gh, drv, nil, "o/a")
+
+	macJob := state.QueuedJob{ID: 101, RunID: 1, Name: "build-macos", Status: "queued", Labels: []string{"self-hosted", "local", "macos", "arm64"}}
+	winJob := state.QueuedJob{ID: 102, RunID: 2, Name: "build-win", Status: "queued", Labels: []string{"self-hosted", "local", "windows", "x64"}}
+	linuxJob := state.QueuedJob{ID: 103, RunID: 3, Name: "build-linux", Status: "queued", Labels: []string{"self-hosted", "local", "linux", "amd64"}}
+
+	active := s.scaleUp(context.Background(), nil, []string{"o/a"}, map[string][]state.QueuedJob{
+		"o/a": {macJob, winJob, linuxJob},
+	})
+
+	// Only the linux job must be spawned!
+	if len(active) != 1 {
+		t.Fatalf("expected 1 active runner spawned for linux, got %d", len(active))
+	}
+	if len(drv.spawned) != 1 {
+		t.Fatalf("expected 1 driver spawn call, got %d", len(drv.spawned))
+	}
+	if drv.spawned[0].JobName != "build-linux" {
+		t.Fatalf("expected linux job spawned, got %s", drv.spawned[0].JobName)
+	}
+
+	// Verify logs for waiting jobs
+	logs := st.GetLogs()
+	foundMac, foundWin := false, false
+	for _, l := range logs {
+		if strings.Contains(l.Message, "Job build-macos needs macOS; no macOS driver is configured") {
+			foundMac = true
+		}
+		if strings.Contains(l.Message, "Job build-win needs Windows; no Windows driver is configured") {
+			foundWin = true
+		}
+	}
+	if !foundMac || !foundWin {
+		t.Fatalf("expected waiting logs for macOS and Windows, got: %+v", logs)
+	}
+}
+
+func TestScaleUp_PlatformDriversAndCapacity(t *testing.T) {
+	mpDrv := &mockPlatformDriver{
+		platforms: map[string]bool{"linux": true, "macos": true, "windows": true},
+	}
+	cfg := baseCfg("o/a")
+	cfg.MaxRunners = 2
+	cfg.MaxRunnersMacOS = 1
+	cfg.MaxRunnersWindows = 1
+	_, gh := newFakeGH(t, map[string]string{
+		"/repos/o/a/actions/runners/registration-token": `{"token":"tok"}`,
+	})
+	s, _ := newTestScaler(t, cfg, gh, mpDrv, nil, "o/a")
+
+	// Pre-existing runners at capacity for macOS
+	active := []state.RunnerInfo{
+		{ID: "mac-1", Platform: scheduling.PlatformMacOS, Status: "running", TargetRepo: "o/a"},
+	}
+
+	macJob := state.QueuedJob{ID: 201, RunID: 10, Name: "another-mac", Status: "queued", Labels: []string{"self-hosted", "macos"}}
+	linuxJob := state.QueuedJob{ID: 202, RunID: 11, Name: "linux-job", Status: "queued", Labels: []string{"self-hosted", "linux"}}
+
+	active = s.scaleUp(context.Background(), active, []string{"o/a"}, map[string][]state.QueuedJob{
+		"o/a": {macJob, linuxJob},
+	})
+
+	// macJob skipped because macOS pool is full (1/1); linuxJob spawned!
+	if len(active) != 2 {
+		t.Fatalf("expected 2 active runners, got %d", len(active))
+	}
+	if len(mpDrv.spawned) != 1 || mpDrv.spawned[0].JobName != "linux-job" {
+		t.Fatalf("expected linux-job spawned, got %+v", mpDrv.spawned)
+	}
+
+	// Test Windows pool capacity limit
+	winActive := []state.RunnerInfo{
+		{ID: "win-1", Platform: scheduling.PlatformWindows, Status: "running", TargetRepo: "o/a"},
+	}
+	winJob := state.QueuedJob{ID: 203, RunID: 12, Name: "another-win", Status: "queued", Labels: []string{"self-hosted", "windows"}}
+	res := s.scaleUp(context.Background(), winActive, []string{"o/a"}, map[string][]state.QueuedJob{
+		"o/a": {winJob},
+	})
+	if len(res) != 1 {
+		t.Fatalf("expected windows job to wait when pool full, got %d runners", len(res))
+	}
+
+	// Test Apple hard cap of 2
+	s.cfg.MaxRunnersMacOS = 5
+	twoMacRunners := []state.RunnerInfo{
+		{ID: "m1", Platform: scheduling.PlatformMacOS},
+		{ID: "m2", Platform: scheduling.PlatformMacOS},
+	}
+	if !s.isPlatformAtCapacity(twoMacRunners, scheduling.PlatformMacOS) {
+		t.Fatal("expected macOS capacity reached at 2 runners despite config=5")
+	}
+
+	// Test zero/default limits
+	s.cfg.MaxRunnersMacOS = 0
+	s.cfg.MaxRunnersWindows = 0
+	if !s.isPlatformAtCapacity(twoMacRunners, scheduling.PlatformMacOS) {
+		t.Fatal("expected macOS capacity reached at default 2")
+	}
+	twoWinRunners := []state.RunnerInfo{
+		{ID: "w1", Platform: scheduling.PlatformWindows},
+		{ID: "w2", Platform: scheduling.PlatformWindows},
+	}
+	if !s.isPlatformAtCapacity(twoWinRunners, scheduling.PlatformWindows) {
+		t.Fatal("expected Windows capacity reached at default 2")
+	}
+}
+
+func TestRunnerSpec_PlatformAndLabelFiltering(t *testing.T) {
+	s := &Scaler{cfg: &config.Config{HostCacheDir: "/tmp/cache"}}
+
+	// Standby runner gets default Linux
+	specStandby := s.runnerSpec("o/a", "arm64", "docker", nil)
+	if specStandby.Platform != scheduling.PlatformLinux {
+		t.Fatalf("expected linux for standby, got %s", specStandby.Platform)
+	}
+	if len(specStandby.Labels) != 3 || specStandby.Labels[2] != "arm64" {
+		t.Fatalf("expected standby labels, got %+v", specStandby.Labels)
+	}
+
+	// Job requesting macOS: never copies windows label
+	runID := int64(1)
+	macJob := &state.QueuedJob{
+		ID:     50,
+		RunID:  runID,
+		Name:   "mac-job",
+		Labels: []string{"self-hosted", "local", "macos", "arm64", "windows", "custom-label"},
+	}
+	specMac := s.runnerSpec("o/a", "arm64", "tart", macJob)
+	if specMac.Platform != scheduling.PlatformMacOS {
+		t.Fatalf("expected macos platform, got %s", specMac.Platform)
+	}
+	for _, l := range specMac.Labels {
+		if l == "windows" || l == "win" {
+			t.Fatalf("platform label of another platform must never be copied! got: %+v", specMac.Labels)
+		}
+	}
+	if !sliceContains(specMac.Labels, "custom-label") {
+		t.Fatalf("expected custom-label in spec.Labels, got %+v", specMac.Labels)
+	}
+
+	// Apply job sets platform on runner info
+	rInfo := &state.RunnerInfo{}
+	applyJob(rInfo, *macJob)
+	if rInfo.Platform != scheduling.PlatformMacOS {
+		t.Fatalf("expected applyJob to set platform, got %s", rInfo.Platform)
+	}
+}
+
+func TestDriverSupports_NilAndPlatformProvider(t *testing.T) {
+	s := &Scaler{cfg: &config.Config{}}
+	if s.driverSupports("linux", "amd64") {
+		t.Fatal("driverSupports with nil driver must return false")
+	}
+
+	s.driver = &mockDriver{}
+	if !s.driverSupports("linux", "amd64") {
+		t.Fatal("default driver must support linux")
+	}
+	if s.driverSupports("macos", "arm64") {
+		t.Fatal("default driver must not support macos")
+	}
+
+	router := driver.NewRouter(s.driver, nil, "auto", false, nil)
+	s.driver = router
+	if !s.driverSupports("linux", "amd64") {
+		t.Fatal("router with docker driver must support linux")
+	}
+	if s.driverSupports("macos", "arm64") {
+		t.Fatal("router without macos driver must not support macos")
+	}
+
+	// Add macos driver
+	macDrv := &mockDriver{}
+	router.SetMacOSDriver(macDrv)
+	if !s.driverSupports("macos", "arm64") {
+		t.Fatal("router with macos driver must support macos")
+	}
+
+	// publishFleet with Router sets platform drivers
+	st := state.NewState(4, "t", nil)
+	s.state = st
+	pm, _ := github.NewPriorityManager("", nil, nil)
+	s.reconciler = github.NewReconciler(pm)
+	s.publishFleet(context.Background(), nil, nil, nil)
+	snap := st.GetSnapshot()
+	if snap.PlatformDrivers["macos"] != "mock" {
+		t.Fatalf("expected router platform drivers published, got %+v", snap.PlatformDrivers)
 	}
 }

@@ -22,6 +22,8 @@ type SettingsPayload struct {
 	RunnerArch            *string `json:"runner_arch,omitempty"`
 	MinRunners            *int    `json:"min_runners,omitempty"`
 	MaxRunners            *int    `json:"max_runners,omitempty"`
+	MaxRunnersMacOS       *int    `json:"max_runners_macos,omitempty"`
+	MaxRunnersWindows     *int    `json:"max_runners_windows,omitempty"`
 	RunnerCPUs            *int    `json:"runner_cpus,omitempty"`
 	RunnerMemory          *string `json:"runner_memory,omitempty"`
 	RepoPriority          *string `json:"repo_priority,omitempty"`
@@ -48,6 +50,8 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 				"runner_arch":             cfg.RunnerArch,
 				"min_runners":             cfg.MinRunners,
 				"max_runners":             cfg.MaxRunners,
+				"max_runners_macos":       cfg.MaxRunnersMacOS,
+				"max_runners_windows":     cfg.MaxRunnersWindows,
 				"runner_cpus":             cfg.RunnerCPUs,
 				"runner_memory":           cfg.RunnerMemory,
 				"repo_priority":           cfg.RepoPriority,

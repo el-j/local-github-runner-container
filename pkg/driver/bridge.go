@@ -50,6 +50,17 @@ func (b *BridgeDriver) Backend() string {
 	return b.backend
 }
 
+// Supports reports whether the bridge backend can serve the target platform and arch.
+func (b *BridgeDriver) Supports(platform, arch string) bool {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	return p == "" || p == "linux"
+}
+
+// SupportedPlatforms returns the platforms supported by the bridge driver.
+func (b *BridgeDriver) SupportedPlatforms() []string {
+	return []string{"linux"}
+}
+
 // bridgeRequestTimeout bounds requests to the host bridge (a spawn waits for the
 // VM to boot).
 var bridgeRequestTimeout = 60 * time.Second

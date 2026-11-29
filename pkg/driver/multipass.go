@@ -39,6 +39,23 @@ func NewMultipassDriver(executor CmdExecutor, store *InstanceStore, image string
 // Backend returns "multipass".
 func (m *MultipassDriver) Backend() string { return KindMultipass }
 
+// Supports reports whether Multipass can serve the target platform and arch.
+func (m *MultipassDriver) Supports(platform, arch string) bool {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	if p != "" && p != "linux" {
+		return false
+	}
+	if arch != "" && arch != "both" && normalizeArch(arch) != m.hostArch {
+		return false
+	}
+	return true
+}
+
+// SupportedPlatforms returns the platforms Multipass supports.
+func (m *MultipassDriver) SupportedPlatforms() []string {
+	return []string{"linux"}
+}
+
 // SpawnRunner launches a VM, mounts the host caches and starts the detached
 // guest bootstrap. It returns once the VM is up.
 func (m *MultipassDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.RunnerInfo, error) {

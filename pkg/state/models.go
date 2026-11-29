@@ -75,6 +75,8 @@ type RunnerInfo struct {
 	TargetArch string `json:"target_arch"`
 	// Backend Runtime backend hosting the runner.
 	Backend string `json:"backend"`
+	// Platform Operating system platform (linux, macos, windows).
+	Platform string `json:"platform,omitempty"`
 	// CreatedAt RFC3339 time when the runner or job was created.
 	CreatedAt *string `json:"created_at,omitempty"`
 	// JobID Identifier of the assigned job.
@@ -204,6 +206,12 @@ type FleetState struct {
 	RateLimitLimit *int `json:"rate_limit_limit,omitempty"`
 	// ActionsBilling GitHub Actions billing usage, when available.
 	ActionsBilling *ActionsBilling `json:"actions_billing,omitempty"`
+	// MaxRunnersMacOS Configured macOS runner capacity limit.
+	MaxRunnersMacOS int `json:"max_runners_macos,omitempty"`
+	// MaxRunnersWindows Configured Windows runner capacity limit.
+	MaxRunnersWindows int `json:"max_runners_windows,omitempty"`
+	// PlatformDrivers Drivers serving each platform.
+	PlatformDrivers map[string]string `json:"platform_drivers,omitempty"`
 	// AutoscalerStatus Current autoscaler status.
 	AutoscalerStatus string `json:"autoscaler_status"`
 	// Version RunZero version string.

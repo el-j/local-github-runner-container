@@ -11,6 +11,7 @@ type RunnerSpec struct {
 	ID           string
 	Name         string
 	Repo         string
+	Platform     string
 	Arch         string
 	Backend      string
 	JobName      string
@@ -29,6 +30,12 @@ type RunnerSpec struct {
 	// Proxies points the runner's package managers at the host's caching
 	// proxies (PROXIES_ENABLED); used by stock VM guests.
 	Proxies bool
+}
+
+// PlatformProvider reports which platforms and architectures a driver can serve.
+type PlatformProvider interface {
+	Supports(platform, arch string) bool
+	SupportedPlatforms() []string
 }
 
 // RunnerDriver abstracts ephemeral runner lifecycle across container and hypervisor backends.

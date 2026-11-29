@@ -367,6 +367,13 @@ export interface components {
             /** Format: int32 */
             max_runners: number;
             /** Format: int32 */
+            max_runners_macos?: number;
+            /** Format: int32 */
+            max_runners_windows?: number;
+            platform_drivers?: {
+                [key: string]: string;
+            };
+            /** Format: int32 */
             free_slots: number;
             repo_priority: string[];
             paused_repos: string[];
@@ -491,6 +498,7 @@ export interface components {
             target_repo: string;
             target_arch: string;
             backend: string;
+            platform?: string;
             created_at?: string;
             /** Format: int64 */
             job_id?: number;
@@ -554,6 +562,10 @@ export interface components {
             min_runners?: number;
             /** Format: int32 */
             max_runners?: number;
+            /** Format: int32 */
+            max_runners_macos?: number;
+            /** Format: int32 */
+            max_runners_windows?: number;
             /** Format: int32 */
             runner_cpus?: number;
             runner_memory?: string;

@@ -43,6 +43,17 @@ func (d *DockerDriver) Backend() string {
 	return "docker"
 }
 
+// Supports reports whether Docker can serve the target platform and arch.
+func (d *DockerDriver) Supports(platform, arch string) bool {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	return p == "" || p == "linux"
+}
+
+// SupportedPlatforms returns the platforms Docker supports.
+func (d *DockerDriver) SupportedPlatforms() []string {
+	return []string{"linux"}
+}
+
 // SpawnRunner creates and starts an ephemeral runner container.
 func (d *DockerDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.RunnerInfo, error) {
 	name := spec.Name

@@ -448,6 +448,9 @@ func TestSettingsValidation(t *testing.T) {
 		"min>max":   {MaxRunners: i(2), MinRunners: i(3)},
 		"poll low":  {PollInterval: i(0)},
 		"poll high": {PollInterval: i(3601)},
+		"mac<0":     {MaxRunnersMacOS: i(-1)},
+		"mac>2":     {MaxRunnersMacOS: i(3)},
+		"win<0":     {MaxRunnersWindows: i(-1)},
 	} {
 		if _, err := validateAndApplySettings(cfg, st, &p); err == nil {
 			t.Errorf("%s: expected error", name)
@@ -456,18 +459,29 @@ func TestSettingsValidation(t *testing.T) {
 }
 
 func TestSettingsApplyAll(t *testing.T) {
-	cfg := &config.Config{MaxRunners: 4}
+	cfg := &config.Config{MaxRunners: 4, MaxRunnersMacOS: 2, MaxRunnersWindows: 2}
 	st := state.NewState(4, "t", nil)
 	i, s, b := func(v int) *int { return &v }, func(v string) *string { return &v }, func(v bool) *bool { return &v }
 	p := SettingsPayload{
 		MaxRunners: i(6), MinRunners: i(1), RunnerCPUs: i(2), RunnerMemory: s("8G"), PollInterval: i(30),
+		MaxRunnersMacOS: i(1), MaxRunnersWindows: i(3),
 		AutoDiscover: b(true), AutoRouteVM: b(true), ProxiesEnabled: b(true), CacheEnabled: b(true),
 		RunnerBackend: s("docker"), RunnerArch: s("arm64"), NativeArchOverride: s("amd64"),
 		HostCacheDir: s("/c"), AccessToken: s("tok"),
 	}
 	u, err := validateAndApplySettings(cfg, st, &p)
-	if err != nil || len(u) != 14 || cfg.AccessToken != "tok" || cfg.MaxRunners != 6 {
+	if err != nil || len(u) != 16 || cfg.AccessToken != "tok" || cfg.MaxRunners != 6 || cfg.MaxRunnersMacOS != 1 || cfg.MaxRunnersWindows != 3 {
 		t.Fatalf("u=%v err=%v cfg=%+v", u, err, cfg)
+	}
+
+	// Partial platform limits: mac only and win only
+	pMacOnly := SettingsPayload{MaxRunnersMacOS: i(2)}
+	if _, err := validateAndApplySettings(cfg, st, &pMacOnly); err != nil {
+		t.Fatalf("mac only err: %v", err)
+	}
+	pWinOnly := SettingsPayload{MaxRunnersWindows: i(4)}
+	if _, err := validateAndApplySettings(cfg, st, &pWinOnly); err != nil {
+		t.Fatalf("win only err: %v", err)
 	}
 }
 

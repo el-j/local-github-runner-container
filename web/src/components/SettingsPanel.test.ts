@@ -4,6 +4,8 @@ import { SettingsPanelComponent } from "./SettingsPanel";
 
 const full = {
   max_runners: 5,
+  max_runners_macos: 2,
+  max_runners_windows: 2,
   min_runners: 1,
   runner_cpus: 2,
   runner_memory: "8G",
@@ -33,6 +35,8 @@ describe("SettingsPanelComponent", () => {
     expect(c.textContent).toContain("Loading runtime settings...");
     await done;
     expect(field(c, "max_runners").value).toBe("5");
+    expect(field(c, "max_runners_macos").value).toBe("2");
+    expect(field(c, "max_runners_windows").value).toBe("2");
     expect(field(c, "host_cache_dir").value).toBe("/cache");
     expect(c.querySelector<HTMLOptionElement>('option[value="docker"]')!.selected).toBe(true);
   });
@@ -43,6 +47,8 @@ describe("SettingsPanelComponent", () => {
     await p.load();
     expect(c.textContent).toContain("Failed to load settings: Failed to fetch settings: 500 Err");
     expect(field(c, "max_runners").value).toBe("3");
+    expect(field(c, "max_runners_macos").value).toBe("2");
+    expect(field(c, "max_runners_windows").value).toBe("2");
     expect(field(c, "runner_memory").value).toBe("4G");
     expect(field(c, "host_cache_dir").value).toBe("");
   });

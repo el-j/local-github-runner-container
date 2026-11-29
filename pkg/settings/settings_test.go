@@ -96,6 +96,28 @@ func TestSettingsManager_ValidationErrors(t *testing.T) {
 	if _, err := mgr.Apply(SettingsUpdate{PollInterval: &badPollLow}); err == nil {
 		t.Error("expected error for poll_interval < 1")
 	}
+
+	badMacOSNeg := -1
+	if _, err := mgr.Apply(SettingsUpdate{MaxRunnersMacOS: &badMacOSNeg}); err == nil {
+		t.Error("expected error for max_runners_macos < 0")
+	}
+
+	badMacOSHigh := 3
+	if _, err := mgr.Apply(SettingsUpdate{MaxRunnersMacOS: &badMacOSHigh}); err == nil {
+		t.Error("expected error for max_runners_macos > 2")
+	}
+
+	badWinNeg := -1
+	if _, err := mgr.Apply(SettingsUpdate{MaxRunnersWindows: &badWinNeg}); err == nil {
+		t.Error("expected error for max_runners_windows < 0")
+	}
+
+	goodMac := 1
+	goodWin := 3
+	updated, err := mgr.Apply(SettingsUpdate{MaxRunnersMacOS: &goodMac, MaxRunnersWindows: &goodWin})
+	if err != nil || updated.MaxRunnersMacOS != 1 || updated.MaxRunnersWindows != 3 {
+		t.Fatalf("expected valid platform update, got %v, mac: %d, win: %d", err, updated.MaxRunnersMacOS, updated.MaxRunnersWindows)
+	}
 }
 
 func TestUpdateDotEnv_Empty(t *testing.T) {
